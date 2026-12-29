@@ -1,0 +1,42 @@
+{
+  "appId": "com.kuranim.app",
+  "productName": "Kuranim",
+  "asar": true,
+  "npmRebuild": false,
+  "extraMetadata": {
+    "description": "Kur'an'im - Cevrimdisi Medine Mushafi ve Ezber Studyosu",
+    "author": "Kur'an'im <support@kuranim.local>"
+  },
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "package.json"
+  ],
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] },
+      { "target": "portable", "arch": ["x64"] }
+    ],
+    "icon": "public/pwa-512x512.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "shortcutName": "Kur'an'ım"
+  },
+  "portable": {
+    "artifactName": "Kuranim-Windows-Portable-${version}.${ext}"
+  },
+  "linux": {
+    "target": [
+      { "target": "AppImage", "arch": ["x64"] },
+      { "target": "deb", "arch": ["x64"] }
+    ],
+    "icon": "public/pwa-512x512.png",
+    "category": "Education",
+    "maintainer": "Kur'an'ım <support@kuranim.local>"
+  }
+}
