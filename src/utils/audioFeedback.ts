@@ -114,16 +114,20 @@ export function speakArabicOffline(
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     const voices = window.speechSynthesis.getVoices();
+    const maleHint = /majed|maged|tarik|tariq|omar|hamza|naayf|male|yusuf|ahmed|ali/i;
+    const arVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('ar'));
     const arVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith('ar-sa')) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
+      arVoices.find((v) => maleHint.test(v.name)) ||
+      arVoices.find((v) => v.lang.toLowerCase().startsWith('ar-sa')) ||
+      arVoices[0];
     if (arVoice) {
       utter.voice = arVoice;
       utter.lang = arVoice.lang;
     } else {
       utter.lang = 'ar-SA';
     }
-    utter.rate = options?.rate ?? 0.82;
+    utter.rate = options?.rate ?? 0.84;
+    utter.pitch = 0.94;
     utter.onend = () => options?.onEnd?.();
     utter.onerror = () => options?.onError?.();
     window.speechSynthesis.speak(utter);

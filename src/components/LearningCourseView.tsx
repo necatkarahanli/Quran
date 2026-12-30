@@ -452,7 +452,10 @@ export function LearningCourseView({
               const targetAyah = pageData.ayahs[targetIdx];
               if (targetAyah && txt.trim()) {
                 const liveAligned: RecitationResult = {
-                  ...alignRecitation(pageData.page, [targetAyah], txt.trim(), targetAyah.number),
+                  ...alignRecitation(pageData.page, [targetAyah], txt.trim(), targetAyah.number, {
+                    strictHifz: settings.examStrictMode,
+                    waqfTolerance: true,
+                  }),
                   engineUsed: 'offline-speech',
                 };
                 setLastResult(liveAligned);
@@ -657,7 +660,10 @@ export function LearningCourseView({
       }
 
       const aligned: RecitationResult = {
-        ...alignRecitation(pageData.page, [target], clean, target.number),
+        ...alignRecitation(pageData.page, [target], clean, target.number, {
+          strictHifz: settings.examStrictMode,
+          waqfTolerance: true,
+        }),
         engineUsed: engine,
       };
       setLastResult(aligned);

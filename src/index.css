@@ -20,8 +20,61 @@
   --color-tarteel-line-dark: #2e2e2e;
 }
 
+@font-face {
+  font-family: "PakType Naskh Basic Wide";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/PakTypeNaskhBasicWide.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "QMH Old Madina";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/quran-madina/assets/db/v2/oldmadina-qmh.woff2") format("woff2");
+}
+
 :root {
   --active-quran-font: "Scheherazade New", "Amiri Quran", "Amiri", serif;
+}
+
+.font-pakistani {
+  font-family: "PakType Naskh Basic Wide", "Noto Naskh Arabic", "Scheherazade New", serif;
+  letter-spacing: 0 !important;
+  font-variant-ligatures: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
+.font-madina-1405 {
+  font-family: "QMH Old Madina", "Scheherazade New", "Amiri Quran", serif;
+  letter-spacing: 0 !important;
+  font-variant-ligatures: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Exact authentic Medina Mushaf 1405H Surah header ornamental stencil (same SVG as quran-madina-html) */
+.medina-1405-sura-frame {
+  position: relative;
+}
+.medina-1405-sura-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: currentColor;
+  -webkit-mask-image: url("/quran-madina/assets/img/sura_border_sym4.svg");
+  mask-image: url("/quran-madina/assets/img/sura_border_sym4.svg");
+  -webkit-mask-size: 98% 100%;
+  mask-size: 98% 100%;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  mask-mode: alpha;
+  pointer-events: none;
 }
 
 @layer base {

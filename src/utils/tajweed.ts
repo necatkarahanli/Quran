@@ -18,7 +18,7 @@ const SHADDA = '\u0651';
 const MADDAH = '\u0653';
 const DAGGER_ALEF = '\u0670';
 const ALEF_WASLA = 'ٱ';
-const DIACRITIC_REGEX = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/;
+const DIACRITIC_REGEX = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]/;
 
 export function segmentWordTajweed(word: string): TajweedSegment[] {
   const chars = Array.from(word);
@@ -79,7 +79,34 @@ export function getWordTajweedRule(word: string): TajweedRule {
   if (segments.some((s) => s.rule === 'madd')) return 'madd';
   if (segments.some((s) => s.rule === 'qalqalah')) return 'qalqalah';
   if (segments.some((s) => s.rule === 'ghunnah')) return 'ghunnah';
+  if (segments.some((s) => s.rule === 'silent')) return 'silent';
   return 'none';
+}
+
+// Canonical Medina Mushaf (1405H) color palette — single source of truth for
+// MadinaHtmlRenderer, PakistaniHtmlRenderer, MushafStage, and Tajweed legends.
+export const MEDINA_1405_INK = {
+  light: '#111111',
+  dark: '#f2f2f2',
+} as const;
+
+export const MEDINA_1405_TAJWEED_LIGHT: Record<Exclude<TajweedRule, 'none'>, string> = {
+  qalqalah: '#0b5a8a',
+  ghunnah: '#0e623f',
+  madd: '#9e3f0f',
+  silent: '#73807c',
+};
+
+export const MEDINA_1405_TAJWEED_DARK: Record<Exclude<TajweedRule, 'none'>, string> = {
+  qalqalah: '#6bc5f8',
+  ghunnah: '#5ce0a8',
+  madd: '#fca86d',
+  silent: '#8ea19a',
+};
+
+export function getTajweedHexColor(rule: TajweedRule, isDark: boolean): string | undefined {
+  if (rule === 'none') return undefined;
+  return isDark ? MEDINA_1405_TAJWEED_DARK[rule] : MEDINA_1405_TAJWEED_LIGHT[rule];
 }
 
 export function getTajweedClassName(rule: TajweedRule): string {

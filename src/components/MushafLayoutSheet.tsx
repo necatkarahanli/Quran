@@ -1,10 +1,12 @@
 import {
   AlignJustify,
   BookOpen,
+  FileImage,
   Languages,
   Minus,
   Moon,
   Plus,
+  ScrollText,
   Sparkles,
   Sun,
   Type,
@@ -61,6 +63,24 @@ export function MushafLayoutSheet({
       title: t.views.medina,
       desc: t.views.medinaDesc,
       icon: BookOpen,
+    },
+    {
+      id: 'pakistani-html',
+      title: t.views.pakistaniHtml,
+      desc: t.views.pakistaniHtmlDesc,
+      icon: ScrollText,
+    },
+    {
+      id: 'indopak-original',
+      title: t.views.indopakOriginal,
+      desc: t.views.indopakOriginalDesc,
+      icon: FileImage,
+    },
+    {
+      id: 'indopak-clean',
+      title: t.views.indopakClean,
+      desc: t.views.indopakCleanDesc,
+      icon: Sparkles,
     },
     {
       id: 'adaptive',
@@ -149,7 +169,7 @@ export function MushafLayoutSheet({
                   {t.settingsSheet.layoutSection}
                 </div>
                 <div className="text-xs text-[#6b7280] dark:text-[#a0a0a0] truncate">
-                  {t.views.medina} (1405)
+                  {layoutOptions.find((o) => o.id === viewMode)?.title ?? t.views.medina}
                 </div>
               </div>
             </div>

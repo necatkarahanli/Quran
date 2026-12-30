@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpenCheck,
@@ -18,6 +18,10 @@ import { MUTASHABIHAT_MAP } from '../data/mutashabihat';
 import { getFirstLetterHint } from '../utils/arabicAlign';
 import { getTajweedClassName, getWordTajweedRule } from '../utils/tajweed';
 import { MadinaHtmlRenderer } from './MadinaHtmlRenderer';
+import { IndoPakPageRenderer } from './IndoPakPageRenderer';
+import { PakistaniHtmlRenderer } from './PakistaniHtmlRenderer';
+import type { AyahLongPressTarget } from './AyahLongPressSheet';
+import type { IndoPak15PageData } from '../services/indopakLayoutApi';
 import type {
   AlignmentStatus,
   HideMode,
@@ -63,6 +67,48 @@ interface MushafStageProps {
   onSpeakWord: (text: string) => void;
   isSpeakingTts: boolean;
   immersionMode?: boolean;
+  onPrevPage?: () => void;
+  onNextPage?: () => void;
+  canGoPrev?: boolean;
+  canGoNext?: boolean;
+  indopakPage?: number;
+  indopak15Data?: IndoPak15PageData | null;
+  onOpenAyahMenu?: (target: AyahLongPressTarget) => void;
+}
+
+const LONG_PRESS_DURATION_MS = 3000;
+const LONG_PRESS_RING_DELAY_MS = 320;
+const LONG_PRESS_MOVE_TOLERANCE_PX = 12;
+
+function extractAyahTargetFromEvent(
+  eventTarget: EventTarget | null,
+): { surahNumber: number; ayahNumberInSurah: number } | null {
+  if (!(eventTarget instanceof Element)) return null;
+
+  const tagged = eventTarget.closest('[data-ayah-surah][data-ayah-num]');
+  if (tagged) {
+    const s = parseInt(tagged.getAttribute('data-ayah-surah') || '', 10);
+    const a = parseInt(tagged.getAttribute('data-ayah-num') || '', 10);
+    if (Number.isFinite(s) && s >= 1 && s <= 114 && Number.isFinite(a) && a >= 1) {
+      return { surahNumber: s, ayahNumberInSurah: a };
+    }
+  }
+
+  const qmhPart = eventTarget.closest('.quran-madina-html-part');
+  if (qmhPart) {
+    for (const cls of Array.from(qmhPart.classList)) {
+      const m = cls.match(/^quran-madina-html-(\d{3})-(\d{3})$/);
+      if (m) {
+        const s = parseInt(m[1], 10);
+        const a = parseInt(m[2], 10);
+        if (s >= 1 && s <= 114 && a >= 1) {
+          return { surahNumber: s, ayahNumberInSurah: a };
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 // Authentic monochrome Medina Mushaf (1405) Surah header cartouche (matches Tarteel Screenshots 1, 3, 5, 8)
@@ -170,12 +216,32 @@ export function MushafStage({
   onSpeakWord,
   isSpeakingTts,
   immersionMode = false,
+  onPrevPage,
+  onNextPage,
+  canGoPrev = true,
+  canGoNext = true,
+  indopakPage,
+  indopak15Data,
+  onOpenAyahMenu,
 }: MushafStageProps) {
   // Per-verse on-demand translation state ("Tercüme istenilince çıksın")
   const [openedTranslationAyahs, setOpenedTranslationAyahs] = useState<Set<number>>(
     () => new Set(),
   );
   const [qmhFailed, setQmhFailed] = useState<boolean>(false);
+
+  // Horizontal swipe gesture state (RTL Mushaf book direction: swipe right -> next page, swipe left -> prev page)
+  const [swipeOffsetX, setSwipeOffsetX] = useState<number>(0);
+  const [isSwiping, setIsSwiping] = useState<boolean>(false);
+  const gestureRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    active: boolean;
+    lockedAxis: 'none' | 'x' | 'y';
+    isTouch: boolean;
+  }>({ startX: 0, startY: 0, startTime: 0, active: false, lockedAxis: 'none', isTouch: false });
+  const suppressNextClickRef = useRef<boolean>(false);
 
   useEffect(() => {
     setOpenedTranslationAyahs(new Set());
@@ -188,6 +254,197 @@ export function MushafStage({
       else next.add(ayahGlobalNum);
       return next;
     });
+  };
+
+  // 3-second long-press state (opens Tercüme / Tefsir / Kopyala-Paylaş sheet for any ayah)
+  const [holdRing, setHoldRing] = useState<{ x: number; y: number; progress: number } | null>(null);
+  const longPressRef = useRef<{
+    active: boolean;
+    startTime: number;
+    startX: number;
+    startY: number;
+    surahNumber: number;
+    ayahNumberInSurah: number;
+    timer: number;
+    raf: number;
+  }>({
+    active: false,
+    startTime: 0,
+    startX: 0,
+    startY: 0,
+    surahNumber: 0,
+    ayahNumberInSurah: 0,
+    timer: 0,
+    raf: 0,
+  });
+
+  const cancelLongPress = () => {
+    const lp = longPressRef.current;
+    if (!lp.active && !lp.timer && !lp.raf) return;
+    lp.active = false;
+    if (lp.timer) {
+      window.clearTimeout(lp.timer);
+      lp.timer = 0;
+    }
+    if (lp.raf) {
+      cancelAnimationFrame(lp.raf);
+      lp.raf = 0;
+    }
+    setHoldRing(null);
+  };
+
+  useEffect(() => {
+    return () => cancelLongPress();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const beginLongPress = (eventTarget: EventTarget | null, x: number, y: number) => {
+    if (!onOpenAyahMenu) return;
+    cancelLongPress();
+    const found = extractAyahTargetFromEvent(eventTarget);
+    if (!found) return;
+
+    const lp = longPressRef.current;
+    lp.active = true;
+    lp.startTime = Date.now();
+    lp.startX = x;
+    lp.startY = y;
+    lp.surahNumber = found.surahNumber;
+    lp.ayahNumberInSurah = found.ayahNumberInSurah;
+
+    const tick = () => {
+      if (!longPressRef.current.active) return;
+      const elapsed = Date.now() - longPressRef.current.startTime;
+      if (elapsed >= LONG_PRESS_RING_DELAY_MS) {
+        const progress = Math.min(
+          1,
+          (elapsed - LONG_PRESS_RING_DELAY_MS) / (LONG_PRESS_DURATION_MS - LONG_PRESS_RING_DELAY_MS),
+        );
+        setHoldRing({ x: longPressRef.current.startX, y: longPressRef.current.startY, progress });
+      }
+      if (elapsed < LONG_PRESS_DURATION_MS) {
+        longPressRef.current.raf = requestAnimationFrame(tick);
+      }
+    };
+
+    lp.raf = requestAnimationFrame(tick);
+    lp.timer = window.setTimeout(() => {
+      if (!longPressRef.current.active) return;
+      const { surahNumber, ayahNumberInSurah } = longPressRef.current;
+      cancelLongPress();
+      cancelSwipe();
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 450);
+
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(35);
+        } catch {
+          // Ignore
+        }
+      }
+
+      const matched =
+        pageData?.ayahs.find(
+          (a) => a.surahNumber === surahNumber && a.numberInSurah === ayahNumberInSurah,
+        ) ??
+        indopak15Data?.pageData.ayahs.find(
+          (a) => a.surahNumber === surahNumber && a.numberInSurah === ayahNumberInSurah,
+        );
+
+      onOpenAyahMenu({
+        surahNumber,
+        ayahNumberInSurah,
+        arabicText: matched?.text || undefined,
+        cachedTranslation: matched?.translation || undefined,
+      });
+    }, LONG_PRESS_DURATION_MS);
+  };
+
+  const checkLongPressMove = (x: number, y: number) => {
+    const lp = longPressRef.current;
+    if (!lp.active) return;
+    if (
+      Math.abs(x - lp.startX) > LONG_PRESS_MOVE_TOLERANCE_PX ||
+      Math.abs(y - lp.startY) > LONG_PRESS_MOVE_TOLERANCE_PX
+    ) {
+      cancelLongPress();
+    }
+  };
+
+  const canSwipe = Boolean(onPrevPage || onNextPage);
+
+  const beginSwipe = (x: number, y: number, isTouch: boolean) => {
+    if (!canSwipe) return;
+    gestureRef.current = {
+      startX: x,
+      startY: y,
+      startTime: Date.now(),
+      active: true,
+      lockedAxis: 'none',
+      isTouch,
+    };
+  };
+
+  const moveSwipe = (x: number, y: number) => {
+    const g = gestureRef.current;
+    if (!g.active) return;
+    const dx = x - g.startX;
+    const dy = y - g.startY;
+    if (g.lockedAxis === 'none') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      g.lockedAxis = Math.abs(dx) > Math.abs(dy) * 1.35 ? 'x' : 'y';
+      if (g.lockedAxis === 'x') {
+        cancelLongPress();
+        setIsSwiping(true);
+      }
+    }
+    if (g.lockedAxis === 'x') {
+      // Soft resistance at book boundaries (page 1 or page 604)
+      const atEdge = (dx > 0 && !canGoNext) || (dx < 0 && !canGoPrev);
+      const dampened = atEdge ? dx * 0.25 : dx * 0.45;
+      setSwipeOffsetX(Math.max(-52, Math.min(52, dampened)));
+    }
+  };
+
+  const endSwipe = (x: number, y: number) => {
+    const g = gestureRef.current;
+    if (!g.active) return;
+    const dx = x - g.startX;
+    const dy = y - g.startY;
+    const dt = Math.max(1, Date.now() - g.startTime);
+    const wasHorizontal = g.lockedAxis === 'x' || (Math.abs(dx) > Math.abs(dy) * 1.35 && Math.abs(dx) >= 34);
+    const passedThreshold = Math.abs(dx) >= 48 || (dt < 260 && Math.abs(dx) >= 30);
+
+    gestureRef.current.active = false;
+    gestureRef.current.lockedAxis = 'none';
+    setIsSwiping(false);
+    setSwipeOffsetX(0);
+
+    if (wasHorizontal && passedThreshold) {
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 220);
+
+      // Authentic RTL Mushaf swipe direction:
+      // swipe RIGHT (dx > 0) -> Next page (currentPage + 1)
+      // swipe LEFT  (dx < 0) -> Previous page (currentPage - 1)
+      if (dx > 0 && canGoNext) {
+        onNextPage?.();
+      } else if (dx < 0 && canGoPrev) {
+        onPrevPage?.();
+      }
+    }
+  };
+
+  const cancelSwipe = () => {
+    gestureRef.current.active = false;
+    gestureRef.current.lockedAxis = 'none';
+    setIsSwiping(false);
+    setSwipeOffsetX(0);
   };
 
   const alignmentByWordId = useMemo(() => {
@@ -307,6 +564,9 @@ export function MushafStage({
         key={word.id}
         type="button"
         onClick={handleClick}
+        data-ayah-surah={word.surahNumber}
+        data-ayah-num={word.ayahNumberInSurah}
+        style={{ WebkitTouchCallout: 'none' }}
         className={`${getWordClasses(status, isSelected, shouldHide)} ${tajweedCls} ${extraHighlightCls}`}
         title={
           shouldHide
@@ -384,15 +644,178 @@ export function MushafStage({
     .map((a) => ({ ayah: a, hint: MUTASHABIHAT_MAP[`${a.surahNumber}:${a.numberInSurah}`] }))
     .filter((x) => Boolean(x.hint));
 
+  const isIndoPakMode = viewMode === 'indopak-original' || viewMode === 'indopak-clean';
+  const showTajweedMarginKey =
+    tajweedColors &&
+    (viewMode === 'medina' ||
+      viewMode === 'pakistani-html' ||
+      viewMode === 'adaptive' ||
+      viewMode === 'ayah');
+
   return (
     <div
-      className={`relative mushaf-sheet flex flex-col ${
+      onTouchStart={(e) => {
+        if (e.touches.length !== 1) {
+          cancelSwipe();
+          cancelLongPress();
+          return;
+        }
+        beginSwipe(e.touches[0].clientX, e.touches[0].clientY, true);
+        beginLongPress(e.target, e.touches[0].clientX, e.touches[0].clientY);
+      }}
+      onTouchMove={(e) => {
+        if (!gestureRef.current.isTouch || e.touches.length !== 1) return;
+        moveSwipe(e.touches[0].clientX, e.touches[0].clientY);
+        checkLongPressMove(e.touches[0].clientX, e.touches[0].clientY);
+      }}
+      onTouchEnd={(e) => {
+        cancelLongPress();
+        if (!gestureRef.current.isTouch) return;
+        const touch = e.changedTouches[0];
+        if (touch) endSwipe(touch.clientX, touch.clientY);
+        else cancelSwipe();
+      }}
+      onTouchCancel={() => {
+        cancelLongPress();
+        cancelSwipe();
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        beginSwipe(e.clientX, e.clientY, false);
+        beginLongPress(e.target, e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (gestureRef.current.isTouch || e.pointerType !== 'mouse') return;
+        moveSwipe(e.clientX, e.clientY);
+        checkLongPressMove(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        cancelLongPress();
+        if (gestureRef.current.isTouch || e.pointerType !== 'mouse') return;
+        endSwipe(e.clientX, e.clientY);
+      }}
+      onPointerCancel={() => {
+        cancelLongPress();
+        cancelSwipe();
+      }}
+      onContextMenu={(e) => {
+        if (longPressRef.current.active || suppressNextClickRef.current) {
+          e.preventDefault();
+        }
+      }}
+      onClickCapture={(e) => {
+        if (suppressNextClickRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className={`relative mushaf-sheet flex flex-col touch-pan-y ${
         immersionMode
-          ? 'w-full h-full flex-1 min-h-0 justify-center overflow-hidden rounded-none sm:rounded-[16px] border-0 sm:border sm:border-[#e5e7eb] dark:sm:border-[#262626] px-1 sm:px-4 py-1'
+          ? `w-full h-full flex-1 min-h-0 justify-center overflow-hidden rounded-none sm:rounded-[16px] border-0 sm:border sm:border-[#e5e7eb] dark:sm:border-[#262626] px-1 sm:px-4 ${
+              showTajweedMarginKey && viewMode !== 'pakistani-html'
+                ? 'pt-3.5 pb-0.5 lg:pt-1'
+                : 'py-1'
+            }`
           : 'mushaf-frame rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] px-3 sm:px-5 lg:px-6 pt-3 pb-4'
       }`}
     >
-      <div className={immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}>
+      {/* Floating 3-second long-press circular progress ring */}
+      {holdRing && (
+        <div
+          aria-hidden="true"
+          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-[125%]"
+          style={{ left: `${holdRing.x}px`, top: `${holdRing.y}px` }}
+        >
+          <div className="w-11 h-11 rounded-full bg-white/90 dark:bg-[#1b1b1b]/90 shadow-lg border border-black/10 dark:border-white/15 flex items-center justify-center backdrop-blur-sm">
+            <svg viewBox="0 0 36 36" className="w-8 h-8 -rotate-90">
+              <circle
+                cx="18"
+                cy="18"
+                r="14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+                className="text-black/10 dark:text-white/15"
+              />
+              <circle
+                cx="18"
+                cy="18"
+                r="14"
+                fill="none"
+                stroke="#26c485"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={87.96}
+                strokeDashoffset={87.96 * (1 - holdRing.progress)}
+              />
+            </svg>
+          </div>
+        </div>
+      )}
+      {/* Full-screen Tajweed color key tucked strictly into the Mushaf's empty margin spaces */}
+      {immersionMode && showTajweedMarginKey && (
+        <>
+          {/* Mobile / Tablet: whisper-thin micro row inside the empty top margin edge (pakistani-html renders it inside its own leaf footer) */}
+          {viewMode !== 'pakistani-html' && (
+            <div
+              aria-hidden="true"
+              className="lg:hidden pointer-events-none select-none absolute top-0.5 inset-x-2 z-10 flex items-center justify-center gap-2.5 text-[8.5px] leading-none font-medium opacity-85"
+            >
+              <span className="inline-flex items-center gap-1 text-[#0b5a8a] dark:text-[#6bc5f8] whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                {t.labels.qalqalah}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#0e623f] dark:text-[#5ce0a8] whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                {t.labels.ghunnah}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#9e3f0f] dark:text-[#fca86d] whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                {t.labels.madd}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#73807c] dark:text-[#8ea19a] whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                {t.labels.silent}
+              </span>
+            </div>
+          )}
+
+          {/* Desktop / Wide screens: subtle vertical marginalia tucked in the empty left & right side margins */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:flex pointer-events-none select-none absolute inset-y-6 left-2 z-10 flex-col justify-center gap-3 text-[9.5px] leading-tight font-medium opacity-80"
+          >
+            <span className="inline-flex items-center gap-1.5 text-[#0b5a8a] dark:text-[#6bc5f8]">
+              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+              <span>{t.labels.qalqalah}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[#0e623f] dark:text-[#5ce0a8]">
+              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+              <span>{t.labels.ghunnah}</span>
+            </span>
+          </div>
+          <div
+            aria-hidden="true"
+            className="hidden lg:flex pointer-events-none select-none absolute inset-y-6 right-2 z-10 flex-col justify-center items-end gap-3 text-[9.5px] leading-tight font-medium opacity-80"
+          >
+            <span className="inline-flex items-center gap-1.5 text-[#9e3f0f] dark:text-[#fca86d]">
+              <span>{t.labels.madd}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[#73807c] dark:text-[#8ea19a]">
+              <span>{t.labels.silent}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+            </span>
+          </div>
+        </>
+      )}
+
+      <div
+        className={`${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''} ${
+          isSwiping ? 'will-change-transform' : 'transition-transform duration-200 ease-out'
+        }`}
+        style={swipeOffsetX !== 0 ? { transform: `translate3d(${swipeOffsetX}px, 0, 0)` } : undefined}
+      >
         {/* Minimal Tarteel Page Header Metadata (hidden in pure full-page mode) */}
         {!immersionMode && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 text-[11px] sm:text-xs text-[#6b7280] dark:text-[#9ca3af] border-b border-[#f0f0f0] dark:border-[#262626]">
@@ -432,8 +855,8 @@ export function MushafStage({
           </div>
         )}
 
-        {/* Inline Selected Word Inspection Strip */}
-        {selectedDetail && (
+        {/* Inline Selected Word Inspection Strip (only in non-immersion view; never shifts full-screen Mushaf) */}
+        {selectedDetail && !immersionMode && (
           <div className="mb-4 p-3 rounded-2xl border border-[#e5e7eb] dark:border-[#303030] bg-[#f7f7f8] dark:bg-[#232323] flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-4 min-w-0">
               <div>
@@ -499,6 +922,78 @@ export function MushafStage({
           </div>
         )}
 
+        {/* AUTHENTIC INDO-PAK 15-LINE NASKH MUSHAF (610 pages: original scans & standardized clean) */}
+        {isIndoPakMode && (
+          <div className={`relative ${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}`}>
+            <IndoPakPageRenderer
+              t={t}
+              page={indopakPage ?? pageData.page}
+              variant={viewMode === 'indopak-clean' ? 'standardized' : 'original'}
+              isDark={isDark}
+              fitToContainer={immersionMode}
+              result={result}
+            />
+          </div>
+        )}
+
+        {/* PROOFREAD PAKISTANI 15-LINE MUSHAF (exact book pages 1..610 & lines 1..15) WITH MEDINA STYLE + LIVE VOICE SYNC */}
+        {viewMode === 'pakistani-html' && (
+          <div className={`relative ${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}`}>
+            <PakistaniHtmlRenderer
+              t={t}
+              language={language}
+              pageData={pageData}
+              indopakPage={indopakPage ?? pageData.page}
+              indopak15Data={indopak15Data}
+              isDark={isDark}
+              fontSize={fontSize}
+              tajweedColors={tajweedColors}
+              highlightMistakeHistory={highlightMistakeHistory}
+              highlightSimilarPhrases={highlightSimilarPhrases}
+              savedMistakes={savedMistakes}
+              practiceMode={practiceMode}
+              hideMode={hideMode}
+              revealedWordIds={revealedWordIds}
+              onRevealWord={onRevealWord}
+              result={result}
+              selectedWordId={selectedWordId}
+              onSelectWord={onSelectWord}
+              focusedAyahNumber={focusedAyahNumber}
+              immersionMode={immersionMode}
+            />
+
+            {/* Global On-Demand Translation Block when user explicitly toggles Translation ON */}
+            {showTranslation && language !== 'ar' && (
+              <div className="mt-4 pt-3 border-t border-[#e5e7eb] dark:border-[#2a2a2a] space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-[#52525b] dark:text-[#a1a1aa]">
+                  <span>{t.actions.showTranslation}</span>
+                  <button
+                    type="button"
+                    onClick={onToggleTranslation}
+                    className="text-[#149964] dark:text-[#55e6a5] hover:underline cursor-pointer"
+                  >
+                    {t.actions.hideTranslation}
+                  </button>
+                </div>
+                <div className="space-y-2.5 max-h-[240px] overflow-y-auto quiet-scroll pe-1">
+                  {pageData.ayahs.map((ayah) => (
+                    <p
+                      key={`tr-pk-${ayah.number}`}
+                      dir={language === 'ug' ? 'rtl' : 'ltr'}
+                      className="text-sm leading-relaxed text-[#27272a] dark:text-[#d4d4d8]"
+                    >
+                      <span className="font-semibold tabular-nums text-[#149964] dark:text-[#55e6a5] me-2">
+                        ({ayah.numberInSurah})
+                      </span>
+                      {ayah.translation || '—'}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* AUTHENTIC IMAGE-FREE 15-LINE MEDINA MUSHAF (1405H) via quran-madina-html */}
         {viewMode === 'medina' && !qmhFailed && (
           <div className={`relative ${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}`}>
@@ -522,7 +1017,7 @@ export function MushafStage({
               onReadyFailed={() => setQmhFailed(true)}
             />
 
-            {isLinesHiddenActive && (
+            {isLinesHiddenActive && !immersionMode && (
               <div className="mt-3 flex justify-center">
                 <span className="px-4 py-2 rounded-xl bg-[#1f1f1f] dark:bg-[#2b2b2b] text-white text-xs sm:text-sm font-medium shadow-lg">
                   {t.hideModes.linesActiveToast}
@@ -891,6 +1386,9 @@ export function MushafStage({
                         <button
                           key={word.id}
                           type="button"
+                          data-ayah-surah={word.surahNumber}
+                          data-ayah-num={word.ayahNumberInSurah}
+                          style={{ WebkitTouchCallout: 'none' }}
                           onClick={() => {
                             if (shouldHide) onRevealWord(word.id);
                             onSelectWord(word, al);
@@ -964,39 +1462,41 @@ export function MushafStage({
         )}
       </div>
 
-      {/* Bottom Color Feedback Legend & Tajweed Key */}
-      <div className="mt-4 pt-2.5 border-t border-[#ececec] dark:border-[#2a2a2a] space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#6b7280] dark:text-[#9ca3af]">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#ef4444]" aria-hidden="true" />
-              {t.labels.wrong}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#eab308]" aria-hidden="true" />
-              {t.labels.legendUncertain}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#8b5cf6]" aria-hidden="true" />
-              {t.labels.legendUnclear}
+      {/* Bottom Color Feedback Legend & Tajweed Key (only in non-immersion view; fullscreen keeps these in the empty margins) */}
+      {!immersionMode && (
+        <div className="mt-4 pt-2.5 border-t border-[#ececec] dark:border-[#2a2a2a] space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#6b7280] dark:text-[#9ca3af]">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#ef4444]" aria-hidden="true" />
+                {t.labels.wrong}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#eab308]" aria-hidden="true" />
+                {t.labels.legendUncertain}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#8b5cf6]" aria-hidden="true" />
+                {t.labels.legendUnclear}
+              </span>
+            </div>
+
+            <span className="tabular-nums font-semibold text-[#111111] dark:text-[#e5e5e5]">
+              {pageData.page}
             </span>
           </div>
 
-          <span className="tabular-nums font-semibold text-[#111111] dark:text-[#e5e5e5]">
-            {pageData.page}
-          </span>
+          {showTajweedMarginKey && (
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6b7280] dark:text-[#9ca3af]">
+              <span className="font-medium">{t.labels.tajweedLegendTitle}:</span>
+              <span className="text-[#0b5a8a] dark:text-[#6bc5f8]">● {t.labels.qalqalah}</span>
+              <span className="text-[#0e623f] dark:text-[#5ce0a8]">● {t.labels.ghunnah}</span>
+              <span className="text-[#9e3f0f] dark:text-[#fca86d]">● {t.labels.madd}</span>
+              <span className="text-[#73807c] dark:text-[#8ea19a]">● {t.labels.silent}</span>
+            </div>
+          )}
         </div>
-
-        {tajweedColors && (viewMode === 'medina' || viewMode === 'adaptive' || viewMode === 'ayah') && (
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6b7280] dark:text-[#9ca3af]">
-            <span className="font-medium">{t.labels.tajweedLegendTitle}:</span>
-            <span className="text-[#0284c7] dark:text-[#38bdf8]">● {t.labels.qalqalah}</span>
-            <span className="text-[#16a34a] dark:text-[#4ade80]">● {t.labels.ghunnah}</span>
-            <span className="text-[#ea580c] dark:text-[#fb923c]">● {t.labels.madd}</span>
-            <span className="text-[#71717a] dark:text-[#a1a1aa]">● {t.labels.silent}</span>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

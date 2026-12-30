@@ -8,6 +8,7 @@ export interface Translations {
     today: string;
     mushaf: string;
     course: string;
+    tajweed: string;
     mistakes: string;
     index: string;
     progress: string;
@@ -59,6 +60,12 @@ export interface Translations {
   views: {
     medina: string;
     medinaDesc: string;
+    pakistaniHtml: string;
+    pakistaniHtmlDesc: string;
+    indopakOriginal: string;
+    indopakOriginalDesc: string;
+    indopakClean: string;
+    indopakCleanDesc: string;
     adaptive: string;
     adaptiveDesc: string;
     ayah: string;
@@ -292,7 +299,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     nav: {
       today: 'Bugün',
       mushaf: 'Mushaf',
-      course: 'Öğrenme Kursu',
+      course: 'Kurs',
+      tajweed: 'Tecvit',
       mistakes: 'Hatalar',
       index: '30 Cüz',
       progress: 'İlerleme',
@@ -344,6 +352,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'Medine Mushafı (1405)',
       medinaDesc: 'Klasik sayfa düzeni, süslü sure başlığı ve isteğe bağlı tecvid renkleri',
+      pakistaniHtml: 'Pakistan Mushafı (HTML5 · Sesli Takip)',
+      pakistaniHtmlDesc: 'Orijinal Pakistan HTML5 yazısı, rumuz-u evkaf ve canlı sesli kelime takibi',
+      indopakOriginal: 'Pakistan Mushafı (Orijinal)',
+      indopakOriginalDesc: '15 satırlık IndoPak Naskh orijinal taranmış sayfalar (610 sayfa)',
+      indopakClean: 'Pakistan Mushafı (Sade)',
+      indopakCleanDesc: '15 satırlık IndoPak Naskh sadeleştirilmiş yüksek netlikli görünüm',
       adaptive: 'Uyarlanabilir Metin',
       adaptiveDesc: 'Boyutlandırılabilir akıcı Kur’an metni ve satır aralığı',
       ayah: 'Ayet Ayet & Tercüme',
@@ -577,6 +591,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       today: 'بۈگۈن',
       mushaf: 'مۇسھەف',
       course: 'كۇرس',
+      tajweed: 'تەجۋىد',
       mistakes: 'خاتالىقلار',
       index: '30 پارە',
       progress: 'ئىلگىرىلەش',
@@ -628,6 +643,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'مەدىنە مۇسھەفى (1405)',
       medinaDesc: 'ئەنئەنىۋى بەت قۇرۇلمىسى، زىننەتلەنگەن سۈرە بېشى ۋە تەجۋىد رەڭلىرى',
+      pakistaniHtml: 'پاكىستان مۇسھەفى (HTML5 · ئاۋازلىق)',
+      pakistaniHtmlDesc: 'ئەسلى پاكىستان HTML5 خېتى، ۋەقپ بەلگىلىرى ۋە جانلىق ئاۋازلىق ماسلىشىش',
+      indopakOriginal: 'پاكىستان مۇسھەفى (ئەسلى)',
+      indopakOriginalDesc: '15 قۇرلۇق IndoPak Naskh ئەسلى سىكاننېرلانغان بەتلەر (610 بەت)',
+      indopakClean: 'پاكىستان مۇسھەفى (ساددا)',
+      indopakCleanDesc: '15 قۇرلۇق IndoPak Naskh تازىلانغان ئېنىق كۆرۈنۈش',
       adaptive: 'ماسلىشىشچان تېكىست',
       adaptiveDesc: 'چوڭ-كىچىك قىلغىلى بولىدىغان قۇرئان مەتىنى',
       ayah: 'ئايەت ۋە تەرجىمە',
@@ -861,6 +882,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       today: 'اليوم',
       mushaf: 'المصحف',
       course: 'الدورة',
+      tajweed: 'التجويد',
       mistakes: 'الأخطاء',
       index: '30 جزءاً',
       progress: 'التقدم',
@@ -912,6 +934,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'مصحف المدينة (1405)',
       medinaDesc: 'تخطيط المصحف الكلاسيكي مع إطار السورة وألوان التجويد الاختيارية',
+      pakistaniHtml: 'المصحف الباكستاني (HTML5 · صوتي)',
+      pakistaniHtmlDesc: 'نص باكستاني HTML5 مع رموز الأوقاف وتتبع صوتي مباشر للكلمات',
+      indopakOriginal: 'المصحف الباكستاني (الأصلي)',
+      indopakOriginalDesc: 'صفحات نسخ إندوباك 15 سطراً الأصلية المصورة (610 صفحات)',
+      indopakClean: 'المصحف الباكستاني (مبسّط)',
+      indopakCleanDesc: 'صفحات إندوباك 15 سطراً منظفة وعالية الوضوح',
       adaptive: 'نص متكيف',
       adaptiveDesc: 'نص قرآني مرن قابل لتغيير الحجم',
       ayah: 'آية بآية مع الترجمة',
@@ -1145,6 +1173,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       today: 'Today',
       mushaf: 'Mushaf',
       course: 'Course',
+      tajweed: 'Tajweed',
       mistakes: 'Mistakes',
       index: '30 Juz',
       progress: 'Progress',
@@ -1196,6 +1225,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'Medina Mushaf (1405)',
       medinaDesc: 'Classic framed page with calligraphic Surah banner & optional Tajweed colors',
+      pakistaniHtml: 'Pakistan Mushaf (HTML5 · Voice Sync)',
+      pakistaniHtmlDesc: 'Proofread Pakistani HTML5 script with ramooz-e-auqaf & live voice word matching',
+      indopakOriginal: 'Pakistan Mushaf (Original)',
+      indopakOriginalDesc: 'Authentic 15-line IndoPak Naskh scanned pages (610 pages)',
+      indopakClean: 'Pakistan Mushaf (Clean)',
+      indopakCleanDesc: 'Standardized clean 15-line IndoPak Naskh pages for crisp reading',
       adaptive: 'Adaptive Quran Text',
       adaptiveDesc: 'Scalable flowing script sized for any screen',
       ayah: 'Verse by Verse & Translation',

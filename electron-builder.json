@@ -20,22 +20,29 @@
       { "target": "nsis", "arch": ["x64"] },
       { "target": "portable", "arch": ["x64"] }
     ],
-    "icon": "public/pwa-512x512.png"
+    "icon": "build/icon.ico"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
-    "shortcutName": "Kur'an'ım"
+    "shortcutName": "Kur'an'ım",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico"
   },
   "portable": {
     "artifactName": "Kuranim-Windows-Portable-${version}.${ext}"
+  },
+  "mac": {
+    "icon": "build/icon.png",
+    "category": "public.app-category.education"
   },
   "linux": {
     "target": [
       { "target": "AppImage", "arch": ["x64"] },
       { "target": "deb", "arch": ["x64"] }
     ],
-    "icon": "public/pwa-512x512.png",
+    "icon": "build/icons",
     "category": "Education",
     "maintainer": "Kur'an'ım <support@kuranim.local>"
   }

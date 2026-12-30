@@ -80,7 +80,13 @@ function startLocalBundleServer() {
 }
 
 function createWindow(port) {
-  const iconPath = path.join(DIST_DIR, 'pwa-512x512.png');
+  const preferredIcon =
+    process.platform === 'win32'
+      ? path.join(DIST_DIR, 'favicon.ico')
+      : path.join(DIST_DIR, 'pwa-512x512.png');
+  const iconPath = fs.existsSync(preferredIcon)
+    ? preferredIcon
+    : path.join(DIST_DIR, 'pwa-512x512.png');
 
   const win = new BrowserWindow({
     width: 1120,

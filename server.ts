@@ -429,6 +429,276 @@ app.get('/api/quran/page/:page', async (req: Request, res: Response) => {
   }
 });
 
+// Bounded cache for IndoPak 15-Line Naskh Mushaf page images (from 1uc1d23/IndoPak-15-Line-Naskh-Mushaf-Page-Images)
+const INDOPAK_CACHE_MAX = 40;
+const indopakImageCache = new Map<string, { buffer: Buffer; contentType: string; expiresAt: number }>();
+const INDOPAK_BASE_JSDELIVR =
+  'https://cdn.jsdelivr.net/gh/1uc1d23/IndoPak-15-Line-Naskh-Mushaf-Page-Images@main';
+const INDOPAK_BASE_RAW =
+  'https://raw.githubusercontent.com/1uc1d23/IndoPak-15-Line-Naskh-Mushaf-Page-Images/main';
+
+app.get('/api/mushaf/indopak/:variant/:page', async (req: Request, res: Response) => {
+  try {
+    const variant = req.params.variant === 'standardized' ? 'standardized' : 'original';
+    const pageNum = Number(req.params.page);
+    if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > 610) {
+      res.status(400).json({ error: 'IndoPak page number must be an integer between 1 and 610.' });
+      return;
+    }
+
+    // original_pages contains 624 scans where 1..5 are covers/front-matter and 6..615 are the 610 Quran reading pages
+    const relativePath =
+      variant === 'standardized'
+        ? `standardized_pages/${pageNum}.png`
+        : `original_pages/${pageNum + 5}.jpg`;
+    const contentType = variant === 'standardized' ? 'image/png' : 'image/jpeg';
+    const cacheKey = `${variant}:${pageNum}`;
+
+    const cached = indopakImageCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      res.send(cached.buffer);
+      return;
+    }
+
+    const candidates = [
+      `${INDOPAK_BASE_JSDELIVR}/${relativePath}`,
+      `${INDOPAK_BASE_RAW}/${relativePath}`,
+    ];
+
+    let imgBuffer: Buffer | null = null;
+    for (const url of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const upstream = await fetch(url, { signal: controller.signal });
+        if (upstream.ok) {
+          const ab = await upstream.arrayBuffer();
+          imgBuffer = Buffer.from(ab);
+          break;
+        }
+      } catch {
+        // Try fallback mirror
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (!imgBuffer || imgBuffer.length < 1000) {
+      res.status(502).json({ error: 'Unable to load IndoPak Mushaf page image.' });
+      return;
+    }
+
+    if (indopakImageCache.size >= INDOPAK_CACHE_MAX) {
+      const oldestKey = indopakImageCache.keys().next().value;
+      if (oldestKey) indopakImageCache.delete(oldestKey);
+    }
+    indopakImageCache.set(cacheKey, {
+      buffer: imgBuffer,
+      contentType,
+      expiresAt: Date.now() + 1000 * 60 * 60 * 24,
+    });
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.send(imgBuffer);
+  } catch (err) {
+    console.error('Error loading IndoPak Mushaf page:', err);
+    res.status(502).json({ error: 'Failed to load IndoPak Mushaf page.' });
+  }
+});
+
+// Bounded cache & safe HTML5 parser for lateef-shaikh/pakistani-mushaf (114 surahs, proofread Pakistani script)
+const PAK_SURAH_CACHE_MAX = 114;
+const pakSurahCache = new Map<number, { data: unknown; expiresAt: number }>();
+
+interface PakistaniSegment {
+  type: 'text' | 'ra' | 'eoa' | 'ruku' | 'sajda';
+  text: string;
+}
+
+interface PakistaniAyahParsed {
+  numberInSurah: number;
+  juz: number;
+  ruku: number;
+  manzil: number;
+  text: string;
+  segments: PakistaniSegment[];
+}
+
+function parsePakistaniSurahHtml(rawHtml: string, surahNum: number) {
+  // Strip BOM and HTML comments
+  const html = rawHtml.replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, '');
+
+  const headingMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const heading = headingMatch ? headingMatch[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '';
+
+  const tasmiaMatch = html.match(/<p[^>]*data-type=["']tasmia["'][^>]*>([\s\S]*?)<\/p>/i);
+  const tasmia = tasmiaMatch ? tasmiaMatch[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '';
+
+  const ayahs: PakistaniAyahParsed[] = [];
+  // Match opening <span data-type="aaya" ...> tags and balance nested <span>...</span> cleanly
+  const openRegex = /<span\b([^>]*\bdata-type=["']aaya["'][^>]*)>/gi;
+  let m: RegExpExecArray | null;
+
+  while ((m = openRegex.exec(html)) !== null) {
+    const attrs = m[1];
+    const ayahNumMatch = attrs.match(/\bdata-aaya=["'](\d+)["']/i);
+    if (!ayahNumMatch) continue;
+    const numberInSurah = parseInt(ayahNumMatch[1], 10);
+    const juz = parseInt(attrs.match(/\bdata-juz=["'](\d+)["']/i)?.[1] ?? '1', 10);
+    const ruku = parseInt(attrs.match(/\bdata-ruku=["'](\d+)["']/i)?.[1] ?? '1', 10);
+    const manzil = parseInt(attrs.match(/\bdata-manzil=["'](\d+)["']/i)?.[1] ?? '1', 10);
+
+    // Walk forward tracking nested <span> depth to get the full ayah inner HTML
+    let idx = openRegex.lastIndex;
+    let depth = 1;
+    const spanTagRegex = /<\/?span\b[^>]*>/gi;
+    spanTagRegex.lastIndex = idx;
+    let tagMatch: RegExpExecArray | null;
+    let endIdx = html.length;
+    while ((tagMatch = spanTagRegex.exec(html)) !== null) {
+      if (tagMatch[0].startsWith('</')) {
+        depth--;
+        if (depth === 0) {
+          endIdx = tagMatch.index;
+          break;
+        }
+      } else {
+        depth++;
+      }
+    }
+
+    const inner = html.slice(idx, endIdx);
+    openRegex.lastIndex = Math.min(html.length, endIdx + 7);
+
+    // Tokenize inner HTML into safe typed segments (text runs + ramooz/eoa/ruku markers)
+    const segments: PakistaniSegment[] = [];
+    const wordTextParts: string[] = [];
+    const markerRegex = /<span\b([^>]*)>([\s\S]*?)<\/span>/gi;
+    let cursor = 0;
+    let sub: RegExpExecArray | null;
+
+    while ((sub = markerRegex.exec(inner)) !== null) {
+      if (sub.index > cursor) {
+        const plain = inner
+          .slice(cursor, sub.index)
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (plain) {
+          segments.push({ type: 'text', text: plain });
+          wordTextParts.push(plain);
+        }
+      }
+      const subAttrs = sub[1];
+      const subType = (subAttrs.match(/\bdata-type=["']([^"']+)["']/i)?.[1] ?? '').toLowerCase();
+      const subText = sub[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+      if (subText) {
+        if (subType === 'eoa') {
+          segments.push({ type: 'eoa', text: subText });
+        } else if (subType === 'ruku') {
+          segments.push({ type: 'ruku', text: subText });
+        } else if (subType === 'ra') {
+          segments.push({ type: 'ra', text: subText });
+        } else if (subType === 'sajda' || subType === 'reh') {
+          segments.push({ type: 'sajda', text: subText });
+        } else if (!subType.endsWith('-izafi') && subType !== 'hashiya' && subType !== 'reh-hashiya') {
+          segments.push({ type: 'text', text: subText });
+          wordTextParts.push(subText);
+        }
+      }
+      cursor = sub.index + sub[0].length;
+    }
+
+    if (cursor < inner.length) {
+      const tail = inner.slice(cursor).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (tail) {
+        segments.push({ type: 'text', text: tail });
+        wordTextParts.push(tail);
+      }
+    }
+
+    ayahs.push({
+      numberInSurah,
+      juz,
+      ruku,
+      manzil,
+      text: wordTextParts.join(' ').replace(/\s+/g, ' ').trim(),
+      segments,
+    });
+  }
+
+  return {
+    surahNumber: surahNum,
+    heading,
+    tasmia,
+    ayahs,
+  };
+}
+
+app.get('/api/quran/pakistani-surah/:surah', async (req: Request, res: Response) => {
+  try {
+    const surahNum = Number(req.params.surah);
+    if (!Number.isInteger(surahNum) || surahNum < 1 || surahNum > 114) {
+      res.status(400).json({ error: 'Surah number must be an integer between 1 and 114.' });
+      return;
+    }
+
+    const cached = pakSurahCache.get(surahNum);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.json(cached.data);
+      return;
+    }
+
+    const fileName = `${String(surahNum).padStart(3, '0')}.html`;
+    const candidates = [
+      `https://cdn.jsdelivr.net/gh/lateef-shaikh/pakistani-mushaf@master/${fileName}`,
+      `https://raw.githubusercontent.com/lateef-shaikh/pakistani-mushaf/master/${fileName}`,
+    ];
+
+    let rawHtml: string | null = null;
+    for (const url of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const upstream = await fetch(url, { signal: controller.signal });
+        if (upstream.ok) {
+          rawHtml = await upstream.text();
+          break;
+        }
+      } catch {
+        // Try fallback mirror
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (!rawHtml || rawHtml.length < 100) {
+      res.status(502).json({ error: 'Unable to load Pakistani Mushaf HTML5 surah text.' });
+      return;
+    }
+
+    const parsed = parsePakistaniSurahHtml(rawHtml, surahNum);
+    if (pakSurahCache.size >= PAK_SURAH_CACHE_MAX) {
+      const oldest = pakSurahCache.keys().next().value;
+      if (oldest !== undefined) pakSurahCache.delete(oldest);
+    }
+    pakSurahCache.set(surahNum, {
+      data: parsed,
+      expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    });
+
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.json(parsed);
+  } catch (err) {
+    console.error('Error loading Pakistani Mushaf HTML5 surah:', err);
+    res.status(502).json({ error: 'Failed to parse Pakistani Mushaf HTML5 surah.' });
+  }
+});
+
 // Transcribe user's Arabic Quran recitation audio verbatim using gemini-3.5-transcribe
 app.post('/api/recite/transcribe', async (req: Request, res: Response) => {
   try {
@@ -468,10 +738,12 @@ app.post('/api/recite/transcribe', async (req: Request, res: Response) => {
         {
           type: 'text',
           text:
-            'Transcribe this Arabic Quran recitation EXACTLY and VERBATIM as the speaker pronounced it, ' +
-            'using Arabic script only. Do NOT auto-correct mistakes, do NOT fill in skipped words, and do NOT ' +
-            'add commentary, labels, verse numbers, or translations. If the audio is silent or contains no ' +
-            'Arabic speech, return an empty string.',
+            'Transcribe this Classical Arabic Quran recitation accurately and verbatim as spoken, ' +
+            'using clean Arabic letters only (no Latin letters, no digits, no commentary, no verse numbers, ' +
+            'no translations, no punctuation). Preserve the exact letters and words pronounced by the reciter; ' +
+            'do NOT invent missing words and do NOT auto-correct real mistakes. Listen carefully for soft endings, ' +
+            'elongations (madd), nasalization (ghunnah), and echoing consonants (qalqalah). ' +
+            'If the audio contains only silence or noise with no Arabic speech, return an empty string.',
         },
       ],
       store: false,
@@ -479,7 +751,7 @@ app.post('/api/recite/transcribe', async (req: Request, res: Response) => {
 
     const transcript = (interaction.output_text ?? '')
       .replace(/```[\s\S]*?```/g, '')
-      .replace(/["'«»“”]/g, '')
+      .replace(/["'«»“”.,!?،؛؟\d٠-٩۰-۹]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -507,10 +779,15 @@ app.post('/api/recite/tts-correct', async (req: Request, res: Response) => {
     const language = ALLOWED_LANGS.has(rawLang) ? rawLang : 'tr';
 
     let spokenText = '';
-    let style = 'Calm, clear, dignified Quran teacher pronouncing every Arabic letter and vowel slowly and distinctly.';
+    let style =
+      'Deep, calm, resonant, dignified male Qari reciting Classical Arabic in authentic measured tartīl — smooth, melodic, reverent Quranic recitation honoring proper makhārij al-ḥurūf, full harakat, madd elongations, nasalized ghunnah, crisp qalqalah, and natural waqf pauses, in one unbroken continuous breath flow with zero conversational tone and no chopped phrases.';
 
     if (mode === 'word') {
-      const targetWord = safeCleanString(body.targetText, 240);
+      const targetWord = safeCleanString(body.targetText, 1800)
+        .replace(/[\u06DD\u06DE\u06E9۝۞۩]+/g, ' ')
+        .replace(/\.\.\.|…/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (!targetWord) {
         res.status(400).json({ error: 'Missing target Arabic word or phrase.' });
         return;
@@ -535,13 +812,13 @@ app.post('/api/recite/tts-correct', async (req: Request, res: Response) => {
           en: 'MashaAllah! No mistakes were detected in your recitation. May your memorization be blessed.',
         };
         spokenText = praise[language];
-        style = 'Warm, calm, encouraging Quran teacher speaking gently.';
+        style = 'Deep, warm, calm, encouraging male teacher voice speaking smoothly and naturally.';
       } else {
         const intro: Record<string, string> = {
-          tr: 'Dikkat edilmesi gereken kelimeler şunlardır. Her kelimeyi dikkatle dinleyip tekrar edin: ',
-          ug: 'دىققەت قىلىشقا تېگىشلىك سۆزلەر تۆۋەندىكىچە. ھەر بىر سۆزنى دىققەت بىلەن ئاڭلاپ قايتا ئوقۇڭ: ',
-          ar: 'الكلمات التي تحتاج إلى تصحيح هي. استمع لكل كلمة وأعد قراءتها بالتشكيل الصحيح: ',
-          en: 'Here are the words to correct. Listen carefully and repeat each one: ',
+          tr: 'Dikkat edilmesi gereken kelimeler şunlardır. Tamamını dikkatle dinleyin: ',
+          ug: 'دىققەت قىلىشقا تېگىشلىك سۆزلەر تۆۋەندىكىچە: ',
+          ar: 'الكلمات التي تحتاج إلى تصحيح هي: ',
+          en: 'Here are the words to review: ',
         };
         const itemsToSpeak = mistakes
           .filter((m) => m.status !== 'extra')
@@ -550,14 +827,15 @@ app.post('/api/recite/tts-correct', async (req: Request, res: Response) => {
 
         if (itemsToSpeak.length === 0) {
           const extraNote: Record<string, string> = {
-            tr: 'Bazı fazladan kelimeler okundu. Ayeti yavaşça ve aslına uygun tekrar edelim.',
-            ug: 'بەزى ئارتۇق سۆزلەر ئوقۇلدى. ئايەتنى ئاستا ۋە ئەسلى بويىچە قايتا ئوقۇيلى.',
-            ar: 'تمت قراءة كلمات زائدة. لنعد قراءة الآية ببطء وبحسب النص القرآني الصحيح.',
-            en: 'A few extra words were added. Let us recite the verse slowly following the exact text.',
+            tr: 'Bazı fazladan kelimeler okundu. Ayeti bütün olarak yavaşça tekrar edelim.',
+            ug: 'بەزى ئارتۇق سۆزلەر ئوقۇلدى. ئايەتنى پۈتۈن ھالدا قايتا ئوقۇيلى.',
+            ar: 'تمت قراءة كلمات زائدة. لنعد قراءة الآية كاملة ببطء وتأنٍ.',
+            en: 'A few extra words were added. Let us recite the full verse calmly.',
           };
           spokenText = extraNote[language];
         } else {
-          spokenText = `${intro[language]}${itemsToSpeak.join(' ... ')} .`;
+          // Join smoothly without ellipsis pauses so Gemini never chops the Arabic recitation
+          spokenText = `${intro[language]}${itemsToSpeak.join('، ')}`;
         }
       }
     }
@@ -661,11 +939,22 @@ app.post('/api/recite/coach', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/api/download/github-zip', (_req: Request, res: Response) => {
+  const zipPath = path.resolve(__dirname, 'kuranim-github.zip');
+  if (!zipPath.startsWith(__dirname + path.sep) || !fs.existsSync(zipPath)) {
+    res.status(404).json({ error: 'ZIP archive not found.' });
+    return;
+  }
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', 'attachment; filename="kuranim-github.zip"');
+  res.sendFile(zipPath);
+});
+
 async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

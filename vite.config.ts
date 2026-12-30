@@ -12,7 +12,18 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'icon-maskable.svg', 'apple-touch-icon.png', 'favicon-32x32.png'],
+        includeAssets: [
+          'favicon.ico',
+          'favicon-16x16.png',
+          'favicon-32x32.png',
+          'favicon-48x48.png',
+          'icon.svg',
+          'icon-maskable.svg',
+          'apple-touch-icon.png',
+          'brand-logo.png',
+          'icons/apple-touch-icon-152x152.png',
+          'icons/apple-touch-icon-167x167.png',
+        ],
         manifest: {
           id: '/',
           name: "Kur'an'ım — Medine Mushafı ve Ezber Stüdyosu",
@@ -20,14 +31,56 @@ export default defineConfig(() => {
           description:
             "Çevrimdışı çalışan Medine Mushafı (1405) Kur'an ezber ve taklit stüdyosu: 30 cüz, 604 sayfa, tecvid renkleri, canlı okuma kontrolü ve dört dil desteği.",
           theme_color: '#161616',
-          background_color: '#161616',
+          background_color: '#02190f',
           display: 'standalone',
           start_url: '/',
           scope: '/',
           icons: [
             {
+              src: '/icons/icon-72x72.png',
+              sizes: '72x72',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icons/icon-96x96.png',
+              sizes: '96x96',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icons/icon-128x128.png',
+              sizes: '128x128',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icons/icon-144x144.png',
+              sizes: '144x144',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icons/icon-152x152.png',
+              sizes: '152x152',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
               src: '/pwa-192x192.png',
               sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icons/icon-256x256.png',
+              sizes: '256x256',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icons/icon-384x384.png',
+              sizes: '384x384',
               type: 'image/png',
               purpose: 'any',
             },
@@ -36,6 +89,12 @@ export default defineConfig(() => {
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
+            },
+            {
+              src: '/icons/maskable-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
             },
             {
               src: '/pwa-maskable-512x512.png',
@@ -47,7 +106,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
-          globIgnores: ['quran-madina/assets/db/v2/**'],
+          globIgnores: ['quran-madina/assets/db/v2/**', 'android-icons/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],

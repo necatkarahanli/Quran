@@ -1,11 +1,18 @@
 export type Language = 'tr' | 'ug' | 'ar' | 'en';
 
-export type AppSection = 'today' | 'mushaf' | 'course' | 'mistakes' | 'index' | 'progress';
+export type AppSection = 'today' | 'mushaf' | 'course' | 'tajweed' | 'mistakes' | 'index' | 'progress';
 
 export type CourseSubTab = 'taklit' | 'exam' | 'plan';
 
-// Matches Medina Mushaf (1405) + adaptive + verse/translation + word-by-word
-export type ViewMode = 'medina' | 'adaptive' | 'ayah' | 'word';
+// Matches Medina Mushaf (1405) + Pakistani HTML5 (voice-matched) + IndoPak 15-line scans + adaptive + verse/translation + word-by-word
+export type ViewMode =
+  | 'medina'
+  | 'pakistani-html'
+  | 'indopak-original'
+  | 'indopak-clean'
+  | 'adaptive'
+  | 'ayah'
+  | 'word';
 
 export type PracticeMode = 'read' | 'memorize';
 

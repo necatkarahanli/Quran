@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MUTASHABIHAT_MAP } from '../data/mutashabihat';
-import { getTajweedClassName, getWordTajweedRule } from '../utils/tajweed';
+import {
+  MEDINA_1405_TAJWEED_DARK,
+  MEDINA_1405_TAJWEED_LIGHT,
+  getTajweedClassName,
+  getWordTajweedRule,
+} from '../utils/tajweed';
 import type {
   HideMode,
   PracticeMode,
@@ -42,7 +47,7 @@ function ensureQuranMadinaLoaded(layout: '1405H' | '1441H' = '1405H'): Promise<v
 
     const script = document.createElement('script');
     script.id = QMH_SCRIPT_ID;
-    script.src = '/quran-madina/dist/quran-madina-html.js';
+    script.src = '/quran-madina/engine/quran-madina-html.js';
     script.async = true;
     script.setAttribute('data-cdn', '/quran-madina/');
     script.setAttribute('data-layout', layout);
@@ -57,19 +62,8 @@ function ensureQuranMadinaLoaded(layout: '1405H' | '1441H' = '1405H'): Promise<v
   return qmhLoadPromise;
 }
 
-const TAJWEED_HEX_LIGHT: Record<string, string> = {
-  qalqalah: '#0b5a8a',
-  ghunnah: '#0e623f',
-  madd: '#9e3f0f',
-  silent: '#73807c',
-};
-
-const TAJWEED_HEX_DARK: Record<string, string> = {
-  qalqalah: '#6bc5f8',
-  ghunnah: '#5ce0a8',
-  madd: '#fca86d',
-  silent: '#8ea19a',
-};
+const TAJWEED_HEX_LIGHT: Record<string, string> = MEDINA_1405_TAJWEED_LIGHT;
+const TAJWEED_HEX_DARK: Record<string, string> = MEDINA_1405_TAJWEED_DARK;
 
 interface MadinaHtmlRendererProps {
   page: number;
@@ -272,6 +266,20 @@ export function MadinaHtmlRenderer({
         const wordEls = part.querySelectorAll<HTMLElement>('.quran-madina-html-word');
 
         wordEls.forEach((wordEl) => {
+          const rawWordText = wordEl.textContent || '';
+          // Critical 1-to-1 sync: quran-madina-html also emits .quran-madina-html-word for ayah-end
+          // rosettes (۝١) and rub/sajda signs, which localQuranDb skips. Never increment index for them!
+          const isRealWord =
+            wordEl.hasAttribute('data-qmh-w') || /[\u0621-\u064A\u066E-\u06D3]/.test(rawWordText);
+          if (!isRealWord) {
+            wordEl.style.backgroundColor = '';
+            wordEl.style.backgroundImage = '';
+            wordEl.style.color = '';
+            wordEl.style.filter = '';
+            wordEl.style.boxShadow = '';
+            return;
+          }
+
           const prevIdx = wordIndexCounterByAyah.get(ayahKey) ?? 0;
           wordIndexCounterByAyah.set(ayahKey, prevIdx + 1);
           const wordId = `${surahNum}:${ayahNum}:${prevIdx}`;
@@ -303,12 +311,12 @@ export function MadinaHtmlRenderer({
               wordEl.style.filter = 'blur(5px)';
             } else if (hideMode === 'blocks') {
               wordEl.style.color = 'transparent';
-              wordEl.style.backgroundColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)';
+              wordEl.style.backgroundColor = isDark ? 'rgba(255,255,255,0.11)' : 'rgba(15,23,42,0.08)';
             } else if (hideMode === 'lines') {
               wordEl.style.color = 'transparent';
               wordEl.style.backgroundImage = isDark
-                ? 'linear-gradient(to top, rgba(200,200,200,0.34) 1px, transparent 1px)'
-                : 'linear-gradient(to top, rgba(120,120,120,0.38) 1px, transparent 1px)';
+                ? 'linear-gradient(to top, transparent 22%, rgba(203,213,225,0.38) 22%, rgba(203,213,225,0.38) 31%, transparent 31%)'
+                : 'linear-gradient(to top, transparent 22%, rgba(100,116,139,0.34) 22%, rgba(100,116,139,0.34) 31%, transparent 31%)';
             } else if (hideMode === 'first-letter') {
               wordEl.style.color = isDark ? 'rgba(242,242,242,0.2)' : 'rgba(17,17,17,0.18)';
             }
@@ -319,18 +327,23 @@ export function MadinaHtmlRenderer({
           }
 
           if (status === 'correct') {
-            wordEl.style.color = isDark ? '#55e6a5' : '#0a7a4b';
-            wordEl.style.backgroundColor = isDark ? 'rgba(85,230,165,0.18)' : 'rgba(85,230,165,0.18)';
+            wordEl.style.color = isDark ? '#5eeaa8' : '#065f46';
+            wordEl.style.backgroundColor = isDark ? 'rgba(16,185,129,0.22)' : 'rgba(16,185,129,0.16)';
+            wordEl.style.boxShadow = isDark
+              ? 'inset 0 -1.5px 0 rgba(94,234,168,0.45)'
+              : 'inset 0 -1.5px 0 rgba(16,185,129,0.38)';
           } else if (status === 'wrong') {
-            wordEl.style.color = isDark ? '#fca5a5' : '#b91c1c';
-            wordEl.style.backgroundColor = isDark ? 'rgba(239,68,68,0.28)' : 'rgba(239,68,68,0.18)';
-            wordEl.style.textDecoration = 'underline';
+            wordEl.style.color = isDark ? '#fca5a5' : '#991b1b';
+            wordEl.style.backgroundColor = isDark ? 'rgba(239,68,68,0.30)' : 'rgba(239,68,68,0.18)';
+            wordEl.style.boxShadow = isDark
+              ? 'inset 0 -2px 0 rgba(248,113,113,0.9)'
+              : 'inset 0 -2px 0 rgba(220,38,38,0.85)';
           } else if (status === 'skipped') {
             wordEl.style.color = isDark ? '#fde047' : '#92400e';
             wordEl.style.backgroundColor = isDark ? 'rgba(234,179,8,0.22)' : 'rgba(234,179,8,0.20)';
           } else if (isPastMistake) {
-            wordEl.style.backgroundColor = isDark ? 'rgba(239,68,68,0.26)' : 'rgba(239,68,68,0.16)';
-            wordEl.style.textDecoration = 'underline wavy rgba(239,68,68,0.85)';
+            wordEl.style.backgroundColor = isDark ? 'rgba(239,68,68,0.22)' : 'rgba(239,68,68,0.14)';
+            wordEl.style.textDecoration = 'underline wavy rgba(239,68,68,0.82)';
           } else if (isSimilar) {
             wordEl.style.backgroundColor = isDark ? 'rgba(96,165,250,0.20)' : 'rgba(59,130,246,0.12)';
           } else if (tajweedColors) {

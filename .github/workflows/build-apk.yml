@@ -74,6 +74,42 @@ jobs:
               strings_path.write_text(s_xml, encoding="utf-8")
           PY
 
+      - name: Apply Kur'an'ım launcher icons to Android project
+        run: |
+          python3 - <<'PY'
+          import shutil
+          from pathlib import Path
+
+          pre_dir = Path("public/android-icons")
+          res_dir = Path("android/app/src/main/res")
+          bg_color = "#02190f"
+          bg_file = pre_dir / "bg_color.txt"
+          if bg_file.exists():
+              val = bg_file.read_text(encoding="utf-8").strip()
+              if val.startswith("#") and len(val) == 7:
+                  bg_color = val
+
+          if pre_dir.exists() and res_dir.exists():
+              for folder in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
+                  src_d = pre_dir / folder
+                  dst_d = res_dir / folder
+                  if not src_d.exists():
+                      continue
+                  dst_d.mkdir(parents=True, exist_ok=True)
+                  for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                      s = src_d / name
+                      if s.exists():
+                          shutil.copyfile(s, dst_d / name)
+
+              values_dir = res_dir / "values"
+              values_dir.mkdir(parents=True, exist_ok=True)
+              bg_xml = values_dir / "ic_launcher_background.xml"
+              bg_xml.write_text(
+                  f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">{bg_color}</color>\n</resources>\n',
+                  encoding="utf-8",
+              )
+          PY
+
       - name: Sync dist/ bundle into Capacitor Android
         run: npx cap sync android
 

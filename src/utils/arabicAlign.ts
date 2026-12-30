@@ -1,16 +1,23 @@
 import type { MistakeItem, QuranAyah, QuranWord, RecitationResult, WordAlignment } from '../types';
 
-// Normalize Uthmani / Standard Arabic for resilient word-by-word comparison
+// Normalize Uthmani / Pakistani (IndoPak) / Standard Arabic for resilient word-by-word comparison
 export function normalizeArabicWord(raw: string): string {
   let s = raw
-    // Remove BOM and zero-width marks
+    // Remove BOM and zero-width marks (including ZWNJ used around Pakistani ramooz)
     .replace(/[\u200B-\u200F\uFEFF]/g, '')
-    // Replace dagger alif (superscript alef) with plain alef where medial
+    // Remove standard Arabic & Pakistani (U+08D3..U+08FF) diacritics, tanwin, shadda, sukun, and stop marks
+    .replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u06DE\u06E9\u06DD\u0600-\u0605\u0660-\u0669\u06F0-\u06F9\u08D3-\u08FF]/g, '')
+    // Drop dagger alif sitting over alif maqsura / yeh (e.g. عَلىٰ -> على, مُوسىٰ -> موسى)
+    .replace(/([\u0649\u06CC\u064A])\u0670/g, '$1')
+    // Replace remaining medial dagger alif (superscript alef) with plain alef (e.g. تَبٰرَكَ -> تبارك)
     .replace(/\u0670/g, 'ا')
-    // Remove standard Arabic diacritics, tanwin, shadda, sukun, and Quranic stop marks
-    .replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u06DE\u06E9\u0600-\u0605]/g, '')
     // Remove tatweel
     .replace(/\u0640/g, '')
+    // Map Pakistani / Urdu / Farsi letter variants BEFORE filtering so letters never drop!
+    .replace(/[\u06CC\u06CE\u06D0\u06D2\u06D3]/g, 'ي') // Farsi/Urdu Yeh (ی), Yeh Barree (ے), etc. -> ي
+    .replace(/[\u06A9\u06AA]/g, 'ك') // Urdu Keheh (ک), Swash Kaf (ڪ) -> ك
+    .replace(/[\u06BE\u06C0\u06C1\u06C2\u06D5]/g, 'ه') // Heh Doachashmee/Goal (ھ/ہ/ۀ) -> ه
+    .replace(/[\u06C3]/g, 'ة') // Teh Marbuta Goal (ۃ) -> ة
     // Remove punctuation and verse ornaments
     .replace(/[^\u0621-\u063A\u0641-\u064A\u066E-\u0671\u0672-\u06D3]/g, '')
     // Normalize alef variants (including alef wasla ٱ)
@@ -43,6 +50,17 @@ export function normalizeArabicWord(raw: string): string {
     يايها: 'ياايها',
     ياايها: 'ياايها',
     ذالك: 'ذلك',
+    ذلك: 'ذلك',
+    كذالك: 'كذلك',
+    كذلك: 'كذلك',
+    هاذا: 'هذا',
+    هذا: 'هذا',
+    هاذه: 'هذه',
+    هذه: 'هذه',
+    هاذين: 'هذين',
+    هذين: 'هذين',
+    هاذان: 'هذان',
+    هذان: 'هذان',
     هكذا: 'هكذا',
     لكن: 'لاكن',
     لاكن: 'لاكن',
@@ -108,31 +126,80 @@ function wordSimilarity(normA: string, normB: string): number {
   return 1 - dist / maxLen;
 }
 
-function isExactOrAcceptedMatch(expectedNorm: string, spokenNorm: string): boolean {
+export interface AlignOptions {
+  strictHifz?: boolean;
+  waqfTolerance?: boolean;
+}
+
+export type MismatchHintType = 'madd' | 'qalqalah' | 'ghunnah' | 'letter-swap' | 'omission';
+
+// Deterministic offline hint classifying why a recited word diverged from Uthmani text
+export function diagnoseWordMismatch(expectedRaw: string, spokenRaw: string): MismatchHintType {
+  if (!spokenRaw.trim()) return 'omission';
+  const e = expectedRaw;
+  if (e.includes('\u0653') || e.includes('\u0670')) return 'madd';
+  if (/[ن|م]\u0651/.test(e)) return 'ghunnah';
+  if (/[قطبجد][\u0652\u06E1]/.test(e)) return 'qalqalah';
+  return 'letter-swap';
+}
+
+// Normalize stopped Waqf ending (e.g., tanwin alif dropped at pause, ta marbuta -> ha)
+function applyWaqfNormalization(norm: string): string {
+  if (norm.length <= 2) return norm;
+  // Strip trailing standalone alef common in spoken accusative tanwin pauses ("عليماً" -> "عليما" vs "عليم")
+  return norm.replace(/ًا$/, '').replace(/ة$/, 'ه');
+}
+
+function isExactOrAcceptedMatch(
+  expectedNorm: string,
+  spokenNorm: string,
+  options?: AlignOptions,
+): boolean {
   if (!expectedNorm || !spokenNorm) return false;
   if (expectedNorm === spokenNorm) return true;
-  // Accept dagger-alef difference only if consonant skeleton matches cleanly
+
+  const waqf = options?.waqfTolerance !== false;
+  if (waqf) {
+    const ew = applyWaqfNormalization(expectedNorm);
+    const sw = applyWaqfNormalization(spokenNorm);
+    if (ew === sw) return true;
+  }
+
+  // Strict zero-tolerance Hifz mode rejects fuzzy similarity matches
+  if (options?.strictHifz) {
+    return false;
+  }
+
+  // Accept dagger-alef / orthographic long-vowel difference if consonant skeleton matches cleanly
   const eNoA = expectedNorm.replace(/ا/g, '');
   const sNoA = spokenNorm.replace(/ا/g, '');
-  if (eNoA.length >= 3 && eNoA === sNoA && Math.abs(expectedNorm.length - spokenNorm.length) <= 1) {
+  if (eNoA.length >= 2 && eNoA === sNoA && Math.abs(expectedNorm.length - spokenNorm.length) <= 1) {
     return true;
   }
-  // Accept single minor hamza/alef-maqsura normalization difference on long words (>= 6 chars)
-  if (expectedNorm.length >= 6 && wordSimilarity(expectedNorm, spokenNorm) >= 0.86) {
+  // Accept minor orthographic ASR drift on medium/long Arabic words when letters strongly match
+  if (expectedNorm.length >= 5 && wordSimilarity(expectedNorm, spokenNorm) >= 0.8) {
     return true;
+  }
+  if (expectedNorm.length >= 4 && wordSimilarity(expectedNorm, spokenNorm) >= 0.78) {
+    // Only allow if first consonant matches cleanly to prevent false positives on distinct words
+    if (expectedNorm[0] === spokenNorm[0]) return true;
   }
   return false;
 }
 
-// Strip optional Isti'adha ("أعوذ بالله من الشيطان الرجيم") from start of spoken recitation
+// Strip optional Isti'adha ("أعوذ بالله من الشيطان الرجيم") safely word-by-word
 function stripLeadingTaawudh(tokens: string[]): string[] {
   const norms = tokens.map(normalizeArabicWord);
-  if (norms.length >= 5) {
-    if (norms[0].startsWith('اعوذ') && norms[1].includes('الله')) {
-      return tokens.slice(5);
-    }
+  if (norms.length < 2) return tokens;
+  if (!norms[0].startsWith('اعوذ')) return tokens;
+  let idx = 1;
+  if (idx < norms.length && (norms[idx].includes('بالله') || norms[idx].includes('الله'))) {
+    idx++;
   }
-  return tokens;
+  if (idx < norms.length && norms[idx] === 'من') idx++;
+  if (idx < norms.length && norms[idx].includes('شيطان')) idx++;
+  if (idx < norms.length && norms[idx].includes('رجيم')) idx++;
+  return idx >= 2 ? tokens.slice(idx) : tokens;
 }
 
 // Strip optional leading Bismillah from spoken recitation ONLY if the expected text doesn't start with Bismillah
@@ -166,6 +233,7 @@ export function alignRecitation(
   expectedAyahs: QuranAyah[],
   rawTranscript: string,
   ayahFilter: number | null = null,
+  options?: AlignOptions,
 ): RecitationResult {
   const targetAyahs =
     ayahFilter !== null
@@ -214,7 +282,7 @@ export function alignRecitation(
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
-      const matched = isExactOrAcceptedMatch(expNorms[i - 1], spkNorms[j - 1]);
+      const matched = isExactOrAcceptedMatch(expNorms[i - 1], spkNorms[j - 1], options);
       const sim = matched ? 1 : wordSimilarity(expNorms[i - 1], spkNorms[j - 1]);
       const diagScore = dp[i - 1][j - 1] + (matched ? 4 : sim >= 0.45 ? 0.5 : -1.8);
       const upScore = dp[i - 1][j] + GAP_SKIP;
@@ -242,7 +310,7 @@ export function alignRecitation(
     if (dir === 1) {
       const ew = expectedWords[i - 1];
       const st = spokenTokens[j - 1];
-      const isCorrect = isExactOrAcceptedMatch(expNorms[i - 1], spkNorms[j - 1]);
+      const isCorrect = isExactOrAcceptedMatch(expNorms[i - 1], spkNorms[j - 1], options);
       alignmentsRev.push({
         expectedWordId: ew.id,
         expectedText: ew.text,
@@ -358,4 +426,243 @@ export function alignRecitation(
     alignments,
     mistakes,
   };
+}
+
+export interface LivePrefixState {
+  result: RecitationResult;
+  /** Number of consecutive words verified green from the start of the page/ayah. */
+  lockedCursor: number;
+  /** Word ID where tracking stopped because of a mismatch (null if no current error). */
+  stoppedAtWordId: string | null;
+  /** Whether the user has correctly recited every single word in the target scope. */
+  allCompleted: boolean;
+}
+
+/**
+ * Tarteel-style sequential real-time tracker:
+ * - Colors each expected word GREEN one-by-one as soon as the user reads it accurately.
+ * - The instant a spoken word does not match the current expected word, marks THAT word RED
+ *   and STOPS right there — leaving all following unread words untouched (never yellow/skipped!).
+ * - When the user repeats/corrects the red word, it flips GREEN and tracking smoothly resumes!
+ */
+export function alignLivePrefix(
+  page: number,
+  expectedAyahs: QuranAyah[],
+  rawTranscript: string,
+  ayahFilter: number | null = null,
+  prevLockedCursor = 0,
+  isFinalChunk = false,
+  options?: AlignOptions,
+): LivePrefixState {
+  const targetAyahs =
+    ayahFilter !== null
+      ? expectedAyahs.filter((a) => a.number === ayahFilter)
+      : expectedAyahs;
+
+  const expectedWords: QuranWord[] = [];
+  const ayahTextMap = new Map<string, string>();
+  for (const ayah of targetAyahs) {
+    ayahTextMap.set(`${ayah.surahNumber}:${ayah.numberInSurah}`, ayah.text);
+    for (const w of ayah.words) {
+      expectedWords.push(w);
+    }
+  }
+
+  let spokenTokens = rawTranscript
+    .replace(/[\u060C\u061B\u061F.,!?;:()\[\]{}"'«»“”]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => normalizeArabicWord(t).length > 0);
+
+  spokenTokens = stripLeadingTaawudh(spokenTokens);
+  spokenTokens = stripOptionalBismillah(spokenTokens, expectedWords);
+
+  const expNorms = expectedWords.map((w) => normalizeArabicWord(w.text));
+  const spkNorms = spokenTokens.map((t) => normalizeArabicWord(t));
+
+  // If user just started reciting (cursor === 0, full-page mode) and clearly began from a later ayah
+  // (matching 2 consecutive opening words of that ayah), anchor live tracking cleanly at that ayah!
+  let startOffset = 0;
+  if (
+    ayahFilter === null &&
+    prevLockedCursor === 0 &&
+    spkNorms.length >= 2 &&
+    !isExactOrAcceptedMatch(expNorms[0] ?? '', spkNorms[0] ?? '', options)
+  ) {
+    for (let wi = 1; wi < expectedWords.length - 1; wi++) {
+      if (expectedWords[wi].wordIndex !== 0) continue;
+      if (
+        isExactOrAcceptedMatch(expNorms[wi], spkNorms[0], options) &&
+        isExactOrAcceptedMatch(expNorms[wi + 1], spkNorms[1], options)
+      ) {
+        startOffset = wi;
+        break;
+      }
+    }
+  }
+
+  let cursor = Math.max(startOffset, Math.min(expectedWords.length, prevLockedCursor));
+  let stoppedAtIdx: number | null = null;
+  let wrongSpoken = '';
+
+  // Walk sequentially from startOffset: every match locks forward.
+  // Once we pass prevLockedCursor, a mismatch stops tracking RIGHT THERE.
+  // If user made an error earlier and then repeats the right word later in the transcript,
+  // allow recovery by scanning remaining spoken tokens for an exact match to expectedWords[cursor].
+  let si = 0;
+  let matchCursor = startOffset;
+
+  while (matchCursor < expectedWords.length && si < spkNorms.length) {
+    const expNorm = expNorms[matchCursor];
+    const spkNorm = spkNorms[si];
+
+    if (isExactOrAcceptedMatch(expNorm, spkNorm, options)) {
+      matchCursor++;
+      si++;
+      if (matchCursor > cursor) cursor = matchCursor;
+      stoppedAtIdx = null;
+      wrongSpoken = '';
+      continue;
+    }
+
+    // If this word was ALREADY locked green earlier (user is repeating/stuttering or ASR shifted slightly),
+    // consume the spoken token without revoking already-green progress.
+    if (matchCursor < cursor) {
+      si++;
+      continue;
+    }
+
+    // We are AT the frontier (`matchCursor === cursor`) and got a mismatch!
+    const isLastToken = si === spkNorms.length - 1;
+    const isPartialPrefix =
+      !isFinalChunk &&
+      isLastToken &&
+      spkNorm.length < expNorm.length &&
+      expNorm.startsWith(spkNorm);
+
+    if (isPartialPrefix) {
+      // User is still mid-syllable on the very last interim word — hold silently without flashing red
+      break;
+    }
+
+    // Stop tracking RIGHT AT this word and mark it RED.
+    // Check if the user already corrected this exact word in a subsequent spoken token.
+    let recoveredAt = -1;
+    for (let look = si + 1; look < spkNorms.length; look++) {
+      if (isExactOrAcceptedMatch(expNorm, spkNorms[look], options)) {
+        recoveredAt = look;
+        break;
+      }
+    }
+
+    if (recoveredAt >= 0) {
+      // User repeated/corrected the mistaken word — flip it green and keep going!
+      matchCursor++;
+      cursor = Math.max(cursor, matchCursor);
+      si = recoveredAt + 1;
+      stoppedAtIdx = null;
+      wrongSpoken = '';
+      continue;
+    }
+
+    stoppedAtIdx = matchCursor;
+    wrongSpoken = spokenTokens[si];
+    break;
+  }
+
+  const alignments: WordAlignment[] = [];
+  const mistakes: MistakeItem[] = [];
+
+  for (let i = startOffset; i < cursor && i < expectedWords.length; i++) {
+    const ew = expectedWords[i];
+    alignments.push({
+      expectedWordId: ew.id,
+      expectedText: ew.text,
+      spokenText: ew.text,
+      status: 'correct',
+      surahNumber: ew.surahNumber,
+      ayahNumberInSurah: ew.ayahNumberInSurah,
+      wordIndex: ew.wordIndex,
+      globalIndex: ew.globalIndex,
+    });
+  }
+
+  let stoppedAtWordId: string | null = null;
+  if (stoppedAtIdx !== null && expectedWords[stoppedAtIdx]) {
+    const ew = expectedWords[stoppedAtIdx];
+    stoppedAtWordId = ew.id;
+    alignments.push({
+      expectedWordId: ew.id,
+      expectedText: ew.text,
+      spokenText: wrongSpoken,
+      status: 'wrong',
+      surahNumber: ew.surahNumber,
+      ayahNumberInSurah: ew.ayahNumberInSurah,
+      wordIndex: ew.wordIndex,
+      globalIndex: ew.globalIndex,
+    });
+    mistakes.push({
+      id: `live-${ew.id}`,
+      status: 'wrong',
+      expectedText: ew.text,
+      spokenText: wrongSpoken,
+      surahNumber: ew.surahNumber,
+      ayahNumberInSurah: ew.ayahNumberInSurah,
+      wordIndex: ew.wordIndex,
+      globalIndex: ew.globalIndex,
+      ayahContext: ayahTextMap.get(`${ew.surahNumber}:${ew.ayahNumberInSurah}`) ?? ew.text,
+    });
+  }
+
+  const totalExpected = Math.max(0, expectedWords.length - startOffset);
+  const correctCount = Math.max(0, Math.min(cursor, expectedWords.length) - startOffset);
+  const accuracy =
+    totalExpected > 0 ? Math.max(0, Math.round((correctCount / totalExpected) * 100)) : 0;
+
+  return {
+    lockedCursor: Math.min(cursor, expectedWords.length),
+    stoppedAtWordId,
+    allCompleted: totalExpected > 0 && correctCount >= totalExpected,
+    result: {
+      page,
+      ayahFilter,
+      timestamp: Date.now(),
+      transcript: rawTranscript.trim(),
+      accuracy,
+      totalExpected,
+      correctCount,
+      wrongCount: stoppedAtWordId ? 1 : 0,
+      skippedCount: 0,
+      extraCount: 0,
+      alignments,
+      mistakes,
+      engineUsed: 'offline-speech',
+    },
+  };
+}
+
+// Pick the highest-matching alternative transcript from Web Speech Recognition against the expected Quran words
+export function pickBestTranscriptCandidate(
+  page: number,
+  expectedAyahs: QuranAyah[],
+  candidates: string[],
+  ayahFilter: number | null = null,
+  prevLockedCursor = 0,
+  isFinalChunk = false,
+  options?: AlignOptions,
+): LivePrefixState {
+  const unique = Array.from(new Set(candidates.map((c) => c.trim()).filter(Boolean)));
+  if (unique.length === 0) {
+    return alignLivePrefix(page, expectedAyahs, '', ayahFilter, prevLockedCursor, isFinalChunk, options);
+  }
+  let best = alignLivePrefix(page, expectedAyahs, unique[0], ayahFilter, prevLockedCursor, isFinalChunk, options);
+  for (let i = 1; i < unique.length; i++) {
+    const attempt = alignLivePrefix(page, expectedAyahs, unique[i], ayahFilter, prevLockedCursor, isFinalChunk, options);
+    const betterCursor = attempt.lockedCursor > best.lockedCursor;
+    const sameCursorNoStop =
+      attempt.lockedCursor === best.lockedCursor && !attempt.stoppedAtWordId && Boolean(best.stoppedAtWordId);
+    if (betterCursor || sameCursorNoStop) {
+      best = attempt;
+    }
+  }
+  return best;
 }

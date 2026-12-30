@@ -7,7 +7,8 @@ interface SpeechRecognitionEventLike {
     length: number;
     [index: number]: {
       isFinal: boolean;
-      [index: number]: { transcript: string };
+      length: number;
+      [index: number]: { transcript: string; confidence?: number };
     };
   };
 }
@@ -35,9 +36,10 @@ export function isOfflineSpeechSupported(): boolean {
 }
 
 export function startOfflineArabicSpeech(handlers: {
-  onTranscript: (fullTranscript: string, isFinalChunk: boolean) => void;
+  onTranscript: (fullTranscript: string, isFinalChunk: boolean, alternatives?: string[]) => void;
   onError: (code: string) => void;
   onEnd: () => void;
+  keepAlive?: boolean;
 }): { stop: (silent?: boolean) => void } | null {
   if (!isOfflineSpeechSupported()) return null;
 
@@ -48,58 +50,137 @@ export function startOfflineArabicSpeech(handlers: {
   const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
   if (!Ctor) return null;
 
-  const rec = new Ctor();
-  rec.lang = 'ar-SA';
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.maxAlternatives = 1;
-
   let finalizedText = '';
   let hasEnded = false;
   let suppressEnd = false;
+  let userStopped = false;
+  let activeRec: SpeechRecognitionLike | null = null;
+  let restartTimer: number | null = null;
 
   const finishOnce = () => {
     if (hasEnded) return;
     hasEnded = true;
+    if (restartTimer !== null) {
+      window.clearTimeout(restartTimer);
+      restartTimer = null;
+    }
     if (!suppressEnd) {
       handlers.onEnd();
     }
   };
 
-  rec.onresult = (event) => {
-    let interim = '';
-    let gotFinal = false;
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const res = event.results[i];
-      const text = res[0]?.transcript ?? '';
-      if (res.isFinal) {
-        finalizedText = `${finalizedText} ${text}`.trim();
-        gotFinal = true;
-      } else {
-        interim = `${interim} ${text}`.trim();
+  const launch = () => {
+    const rec = new Ctor();
+    activeRec = rec;
+    rec.lang = 'ar-SA';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 5;
+
+    let sessionFinal = '';
+
+    rec.onresult = (event) => {
+      let interim = '';
+      let gotFinal = false;
+      let builtFinal = '';
+      const altFinalSet = new Set<string>();
+      const altInterimVariants: string[] = [];
+
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const text = res[0]?.transcript ?? '';
+        if (res.isFinal) {
+          builtFinal = `${builtFinal} ${text}`.trim();
+          if (i >= event.resultIndex) gotFinal = true;
+        } else {
+          interim = `${interim} ${text}`.trim();
+          if (i === event.results.length - 1 && res.length > 1) {
+            for (let a = 1; a < Math.min(5, res.length); a++) {
+              const altText = res[a]?.transcript?.trim();
+              if (altText) altInterimVariants.push(altText);
+            }
+          }
+        }
       }
-    }
-    const combined = `${finalizedText} ${interim}`.trim();
-    handlers.onTranscript(combined, gotFinal);
+
+      sessionFinal = builtFinal;
+      const basePrefix = `${finalizedText} ${sessionFinal}`.replace(/\s+/g, ' ').trim();
+      const combined = `${basePrefix} ${interim}`.replace(/\s+/g, ' ').trim();
+      if (combined) altFinalSet.add(combined);
+
+      for (const altInterim of altInterimVariants) {
+        const candidate = `${basePrefix} ${altInterim}`.replace(/\s+/g, ' ').trim();
+        if (candidate) altFinalSet.add(candidate);
+      }
+
+      // Also include top alternative for the latest finalized phrase when available
+      if (event.results.length > 0) {
+        const lastIdx = event.results.length - 1;
+        const lastRes = event.results[lastIdx];
+        if (lastRes.isFinal && lastRes.length > 1) {
+          const priorParts: string[] = [];
+          for (let i = 0; i < lastIdx; i++) {
+            const t = event.results[i][0]?.transcript?.trim();
+            if (t) priorParts.push(t);
+          }
+          const priorCombined = `${finalizedText} ${priorParts.join(' ')}`.replace(/\s+/g, ' ').trim();
+          for (let a = 1; a < Math.min(5, lastRes.length); a++) {
+            const altText = lastRes[a]?.transcript?.trim();
+            if (altText) {
+              altFinalSet.add(`${priorCombined} ${altText}`.replace(/\s+/g, ' ').trim());
+            }
+          }
+        }
+      }
+
+      handlers.onTranscript(combined, gotFinal, Array.from(altFinalSet));
+    };
+
+    rec.onerror = (ev) => {
+      const code = ev?.error ?? 'unknown';
+      if (code === 'no-speech' || code === 'aborted') return; // Wait silently for speaker
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        userStopped = true;
+      }
+      handlers.onError(code);
+    };
+
+    rec.onend = () => {
+      if (sessionFinal) {
+        finalizedText = `${finalizedText} ${sessionFinal}`.replace(/\s+/g, ' ').trim();
+        sessionFinal = '';
+      }
+      if (!userStopped && handlers.keepAlive !== false && !hasEnded) {
+        // Seamlessly keep microphone listening across browser silence timeouts
+        restartTimer = window.setTimeout(() => {
+          if (!userStopped && !hasEnded) {
+            try {
+              launch();
+            } catch {
+              finishOnce();
+            }
+          }
+        }, 140);
+        return;
+      }
+      finishOnce();
+    };
+
+    rec.start();
   };
 
-  rec.onerror = (ev) => {
-    const code = ev?.error ?? 'unknown';
-    if (code === 'no-speech') return; // Wait silently for speaker
-    handlers.onError(code);
-  };
-
-  rec.onend = () => {
-    finishOnce();
-  };
-
-  rec.start();
+  launch();
 
   return {
     stop: (silent = false) => {
+      userStopped = true;
       if (silent) suppressEnd = true;
+      if (restartTimer !== null) {
+        window.clearTimeout(restartTimer);
+        restartTimer = null;
+      }
       try {
-        rec.stop();
+        activeRec?.stop();
       } catch {
         // Ignore stop race
       }

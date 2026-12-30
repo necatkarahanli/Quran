@@ -5,6 +5,7 @@ import {
   GraduationCap,
   HardDrive,
   Mic,
+  Sparkles,
   Star,
   Wifi,
   WifiOff,
@@ -24,6 +25,7 @@ interface TodayViewProps {
   onOpenPage: (page: number, startMemorize?: boolean) => void;
   onOpenCourse: (page: number) => void;
   onOpenMistakes: () => void;
+  onOpenTajweed?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -36,6 +38,7 @@ export function TodayView({
   onOpenPage,
   onOpenCourse,
   onOpenMistakes,
+  onOpenTajweed,
   onOpenSettings,
 }: TodayViewProps) {
   const streak = computeStreakDays(userState.dailyCounts);
@@ -60,11 +63,18 @@ export function TodayView({
           className="absolute inset-0 bg-gradient-to-t from-[#091612]/90 via-[#091612]/55 to-[#091612]/20"
         />
         <div className="relative z-10 w-full flex flex-col sm:flex-row sm:items-end justify-between gap-4 p-6 md:p-8">
-          <div>
-            <p className="text-xs font-medium text-[#e5e5e5]/85">{t.todayView.greeting}</p>
-            <h1 className="mt-1 text-2xl md:text-3xl font-semibold tracking-tight text-white">
-              {t.brand}
-            </h1>
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/brand-logo.png"
+              alt={t.brand}
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover shadow-md border border-[#d4ad54]/45 shrink-0"
+            />
+            <div>
+              <p className="text-xs font-medium text-[#e5e5e5]/85">{t.todayView.greeting}</p>
+              <h1 className="mt-0.5 text-2xl md:text-3xl font-semibold tracking-tight text-white">
+                {t.brand}
+              </h1>
+            </div>
           </div>
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/95 bg-black/30 backdrop-blur-sm border border-white/20 px-3 py-1.5 rounded-lg">
@@ -195,8 +205,8 @@ export function TodayView({
         </div>
       </div>
 
-      {/* Weak Spots & Offline Hub Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Weak Spots, Tajweed Correction & Offline Hub Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <button
           type="button"
           onClick={onOpenMistakes}
@@ -218,6 +228,35 @@ export function TodayView({
           <ArrowUpRight className="w-4 h-4 text-[#6c7d77] shrink-0" />
         </button>
 
+        {onOpenTajweed && (
+          <button
+            type="button"
+            onClick={onOpenTajweed}
+            className="p-5 rounded-2xl border border-[#0b5a8a]/25 dark:border-[#6bc5f8]/25 bg-[#ffffff] dark:bg-[#1f1f1f] hover:border-[#0b5a8a] dark:hover:border-[#6bc5f8] transition-colors flex items-center justify-between gap-4 text-start cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#0b5a8a]/10 dark:bg-[#6bc5f8]/15 text-[#0b5a8a] dark:text-[#6bc5f8] flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[#141414] dark:text-[#f2f2f2]">
+                  {language === 'ug'
+                    ? 'تەجۋىد تۈزىتىش'
+                    : language === 'ar'
+                      ? 'تصحيح التجويد'
+                      : language === 'en'
+                        ? 'Tajweed Correction'
+                        : 'Tecvit Düzeltme'}
+                </div>
+                <div className="text-xs text-[#6b7280] dark:text-[#9ca3af] mt-0.5 truncate">
+                  {t.labels.qalqalah} · {t.labels.ghunnah} · {t.labels.madd}
+                </div>
+              </div>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-[#0b5a8a] dark:text-[#6bc5f8] shrink-0" />
+          </button>
+        )}
+
         <div className="p-5 rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-[#ffffff] dark:bg-[#1f1f1f] flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-3">
             <button
@@ -238,6 +277,72 @@ export function TodayView({
               </div>
             </button>
             <PWAInstallButton t={t} compact />
+          </div>
+        </div>
+      </div>
+      {/* Brand Identity & Realistic Phone Preview Showcase */}
+      <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-[#ffffff] dark:bg-[#1f1f1f] p-5 md:p-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          <div className="md:col-span-5 flex justify-center">
+            <div className="w-full max-w-[260px] rounded-2xl overflow-hidden border border-[#e5e7eb] dark:border-[#303030] bg-[#f4f1ea] dark:bg-[#161616]">
+              <img
+                src="/src/assets/images/kuranim_phone_mockup_1798557042866.jpg"
+                alt={t.brand}
+                referrerPolicy="no-referrer"
+                className="w-full h-auto object-cover block"
+              />
+            </div>
+          </div>
+          <div className="md:col-span-7 space-y-4">
+            <div className="flex items-center gap-3.5">
+              <img
+                src="/pwa-192x192.png"
+                alt={t.brand}
+                className="w-16 h-16 rounded-[18px] object-cover border border-[#d4ad54]/40 shrink-0 shadow-xs"
+              />
+              <div>
+                <h2 className="text-lg font-semibold text-[#141414] dark:text-[#f2f2f2]">
+                  {language === 'ug'
+                    ? 'تېلېفون كۆرۈنۈشى ۋە سىنبەلگە'
+                    : language === 'ar'
+                      ? 'معاينة الهاتف وأيقونة التطبيق'
+                      : language === 'en'
+                        ? 'Phone Preview & App Icon'
+                        : 'Telefonda Görünüm ve Uygulama İkonu'}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#6b7280] dark:text-[#a1a1aa] mt-0.5 leading-relaxed">
+                  {language === 'ug'
+                    ? 'تولۇق ئېكرانلىق مەدىنە مۇسھىفى، شەفاف ئوقۇش / يادلاش / تىڭشاش / مىكروفون كۇنۇپكىلىرى ۋە ئوقۇغان ھامان رەڭلىنىپ ئېچىلىدىغان جانلىق ئىز قوغلاش.'
+                    : language === 'ar'
+                      ? 'مصحف المدينة بملء الشاشة مع أزرار شفافة للقراءة والحفظ والاستماع والميكروفون، وتلوين مباشر للكلمات فور التلاوة.'
+                      : language === 'en'
+                        ? 'Full-screen Medina Mushaf with translucent read, memorize, listen, and mic controls, revealing words in color live as you recite.'
+                        : 'Tam ekran Medine Mushafı, şeffaf Okuma / Ezber / Dinleme / Mikrofon simgeleri ve siz okudukça kelimeleri anında renklendirerek açan canlı takip.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => onOpenPage(userState.lastPage, true)}
+                className="px-4 py-2 rounded-lg bg-[#0d4e38] dark:bg-[#55e6a5] text-white dark:text-[#092117] text-xs sm:text-sm font-semibold hover:opacity-92 transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                {language === 'ug'
+                  ? 'يادلاش بېتىنى ئېچىش'
+                  : language === 'ar'
+                    ? 'فتح صفحة الحفظ'
+                    : language === 'en'
+                      ? 'Open Full-Screen Mushaf'
+                      : 'Tam Ekran Mushafı Aç'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPage(userState.lastPage, false)}
+                className="px-4 py-2 rounded-lg border border-[#d1d5db] dark:border-[#3f3f46] text-[#141414] dark:text-[#f2f2f2] text-xs sm:text-sm font-medium hover:bg-black/4 dark:hover:bg-white/6 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {t.todayView.openMedina}
+              </button>
+            </div>
           </div>
         </div>
       </div>

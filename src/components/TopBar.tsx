@@ -9,6 +9,7 @@ import {
   Menu,
   Search,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import type { AppSection, PracticeMode } from '../types';
 import type { Translations } from '../i18n/translations';
@@ -25,6 +26,7 @@ interface TopBarProps {
   onSelectSection: (section: AppSection) => void;
   onStartMemorize: () => void;
   onOpenSettings: () => void;
+  onOpenSearch?: () => void;
 }
 
 export function TopBar({
@@ -39,11 +41,13 @@ export function TopBar({
   onSelectSection,
   onStartMemorize: _onStartMemorize,
   onOpenSettings,
+  onOpenSearch,
 }: TopBarProps) {
   const navItems: { id: AppSection; label: string; icon: typeof BookOpen }[] = [
     { id: 'today', label: t.nav.today, icon: CalendarCheck },
     { id: 'mushaf', label: t.nav.mushaf, icon: BookOpen },
     { id: 'course', label: t.nav.course, icon: GraduationCap },
+    { id: 'tajweed', label: t.nav.tajweed, icon: Sparkles },
     { id: 'mistakes', label: t.nav.mistakes, icon: AlertTriangle },
     { id: 'index', label: t.nav.index, icon: Library },
     { id: 'progress', label: t.nav.progress, icon: BarChart3 },
@@ -64,20 +68,27 @@ export function TopBar({
             <Menu className="w-[22px] h-[22px]" />
           </button>
 
-          {/* Center: Tarteel Surah/Page/Juz capsule card with integrated bookmark icon */}
-          <div className="flex-1 min-w-0 max-w-[420px] flex items-center justify-between gap-2 rounded-xl border border-[#e0e2e5] dark:border-[#303030] bg-[#eceef0] dark:bg-[#232323] px-3 h-[38px]">
+          {/* Center: Brand logo + Surah/Page/Juz capsule card with integrated bookmark icon */}
+          <div className="flex-1 min-w-0 max-w-[420px] flex items-center justify-between gap-2 rounded-xl border border-[#e0e2e5] dark:border-[#303030] bg-[#eceef0] dark:bg-[#232323] px-2.5 h-[38px]">
             <button
               type="button"
               onClick={() => onSelectSection('index')}
-              className="flex-1 min-w-0 text-start cursor-pointer"
+              className="flex-1 min-w-0 flex items-center gap-2 text-start cursor-pointer"
             >
-              <div className="text-[13px] font-semibold leading-tight text-[#111111] dark:text-[#f5f5f5] truncate">
-                {activeSection === 'mushaf' || activeSection === 'course'
-                  ? currentSurahLabel || t.brand
-                  : t.brand}
-              </div>
-              <div className="text-[10.5px] leading-tight text-[#52525b] dark:text-[#a1a1aa] tabular-nums truncate">
-                {t.labels.page} {currentPage} | {t.labels.juz} {currentJuz}
+              <img
+                src="/brand-logo.png"
+                alt={t.brand}
+                className="w-6 h-6 rounded-[6px] shrink-0 object-cover border border-[#d4ad54]/35"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-semibold leading-tight text-[#111111] dark:text-[#f5f5f5] truncate">
+                  {activeSection === 'mushaf' || activeSection === 'course'
+                    ? currentSurahLabel || t.brand
+                    : t.brand}
+                </div>
+                <div className="text-[10.5px] leading-tight text-[#52525b] dark:text-[#a1a1aa] tabular-nums truncate">
+                  {t.labels.page} {currentPage} | {t.labels.juz} {currentJuz}
+                </div>
               </div>
             </button>
             <button
@@ -98,7 +109,7 @@ export function TopBar({
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
-              onClick={() => onSelectSection('index')}
+              onClick={() => (onOpenSearch ? onOpenSearch() : onSelectSection('index'))}
               aria-label={t.juzView.tabSurahs}
               title={t.juzView.tabSurahs}
               className="w-10 h-10 inline-flex items-center justify-center rounded-full text-[#141414] dark:text-[#f2f2f2] hover:bg-black/6 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
@@ -123,7 +134,7 @@ export function TopBar({
         aria-label="Primary bottom navigation"
         className="fixed bottom-0 inset-x-0 z-40 border-t border-[#e5e7eb] dark:border-[#2a2a2a] bg-[#ffffff]/96 dark:bg-[#161616]/96 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="mx-auto max-w-[920px] flex items-stretch justify-around px-1 sm:px-3">
+        <div className="mx-auto max-w-[920px] flex items-stretch justify-around px-0.5 sm:px-3">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -132,7 +143,7 @@ export function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                className={`relative flex-1 min-w-0 py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer focus-visible:outline-none ${
+                className={`relative flex-1 min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer focus-visible:outline-none ${
                   isActive
                     ? 'text-[#149964] dark:text-[#55e6a5] font-semibold'
                     : 'text-[#6b7280] dark:text-[#9ca3af] hover:text-[#111111] dark:hover:text-[#f5f5f5]'
@@ -141,11 +152,11 @@ export function TopBar({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 inset-x-4 sm:inset-x-7 h-[2px] rounded-b-full bg-[#26c485] dark:bg-[#55e6a5]"
+                    className="absolute top-0 inset-x-3 sm:inset-x-6 h-[2px] rounded-b-full bg-[#26c485] dark:bg-[#55e6a5]"
                   />
                 )}
-                <Icon className="w-[18px] h-[18px] shrink-0" />
-                <span className="text-[10px] sm:text-[11px] leading-tight truncate max-w-full">
+                <Icon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] shrink-0" />
+                <span className="text-[9.5px] sm:text-[11px] leading-tight truncate max-w-full">
                   {item.label}
                 </span>
               </button>

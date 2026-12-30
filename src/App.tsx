@@ -5,10 +5,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
+  BookOpen,
+  EyeOff,
+  Layers,
   Loader2,
   Mic,
+  Pause,
+  Sparkles,
   Square,
   Volume2,
   X,
@@ -24,6 +27,9 @@ import { SettingsModal } from './components/SettingsModal';
 import { MushafLayoutSheet } from './components/MushafLayoutSheet';
 import { ReciterManagerModal } from './components/ReciterManagerModal';
 import { LearningCourseView } from './components/LearningCourseView';
+import { TajweedCorrectionView } from './components/TajweedCorrectionView';
+import { VoiceSearchModal } from './components/VoiceSearchModal';
+import { AyahLongPressSheet, type AyahLongPressTarget } from './components/AyahLongPressSheet';
 import { TRANSLATIONS } from './i18n/translations';
 import { JUZ_LIST, getJuzForPage, getSurahLocalizedName } from './data/quranIndex';
 import { getBundledPage } from './data/bundledPages';
@@ -33,7 +39,13 @@ import {
   fetchTranslationOnline,
   loadLocalQuranPage,
 } from './utils/localQuranDb';
-import { alignRecitation } from './utils/arabicAlign';
+import {
+  fetchIndoPak15Page,
+  getCachedIndoPak15Page,
+  prefetchIndoPak15Neighbors,
+  type IndoPak15PageData,
+} from './services/indopakLayoutApi';
+import { alignRecitation, pickBestTranscriptCandidate } from './utils/arabicAlign';
 import {
   clearOfflineVault,
   fetchAndCacheAudioUrl,
@@ -107,19 +119,23 @@ const DEFAULT_MIC_BARS = [0.18, 0.25, 0.22, 0.3, 0.2, 0.28, 0.24, 0.19, 0.26, 0.
 export default function App() {
   const isOnline = useOnlineStatus();
   const [userState, setUserState] = useState<UserState>(() => loadUserState());
-  const [activeSection, setActiveSection] = useState<AppSection>('mushaf');
+  const [activeSection, setActiveSection] = useState<AppSection>('today');
   const [returnSection, setReturnSection] = useState<AppSection>('today');
   const [indexSubTab, setIndexSubTab] = useState<'juz' | 'surahs'>('juz');
   const [currentPage, setCurrentPage] = useState<number>(() => loadUserState().lastPage);
+  const [indopakPage, setIndopakPage] = useState<number>(() =>
+    Math.max(1, Math.min(610, loadUserState().lastPage)),
+  );
   // Default to Medina Mushaf (1405) with Translation strictly OFF until requested!
   const [viewMode, setViewMode] = useState<ViewMode>('medina');
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('read');
-  const [hideMode, setHideMode] = useState<HideMode>('blocks');
+  const [hideMode, setHideMode] = useState<HideMode>('lines');
   const [revealedWordIds, setRevealedWordIds] = useState<Set<string>>(() => new Set());
   const [showTranslation, setShowTranslation] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [layoutSheetOpen, setLayoutSheetOpen] = useState<boolean>(false);
   const [reciterManagerOpen, setReciterManagerOpen] = useState<boolean>(false);
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
 
   // Offline storage stats & batch downloader
   const [offlineStats, setOfflineStats] = useState<{
@@ -141,9 +157,18 @@ export default function App() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
 
+  // Authentic 15-line Pakistani Mushaf (610 pages, word-level lines 1..15)
+  const [indopak15Page, setIndopak15Page] = useState<IndoPak15PageData | null>(null);
+  const isPakistaniHtmlView = viewMode === 'pakistani-html';
+  const recitationPageData =
+    isPakistaniHtmlView && indopak15Page?.page === indopakPage
+      ? indopak15Page.pageData
+      : pageData;
+
   // Recitation / alignment state
   const [focusedAyahNumber, setFocusedAyahNumber] = useState<number | null>(null);
   const [selectedWordId, setSelectedWordId] = useState<string | null>(null);
+  const [ayahMenuTarget, setAyahMenuTarget] = useState<AyahLongPressTarget | null>(null);
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [result, setResult] = useState<RecitationResult | null>(null);
   const [coachTip, setCoachTip] = useState<string>('');
@@ -171,6 +196,9 @@ export default function App() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const offlineSpeechRef = useRef<{ stop: (silent?: boolean) => void } | null>(null);
   const offlineTranscriptRef = useRef<string>('');
+  const liveCursorRef = useRef<number>(0);
+  const lastStoppedWordIdRef = useRef<string | null>(null);
+  const lastLiveResultRef = useRef<RecitationResult | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
@@ -194,6 +222,26 @@ export default function App() {
   useEffect(() => {
     refreshOfflineStats();
   }, [refreshOfflineStats]);
+
+  // Fetch exact 15-line Pakistani Mushaf page data (1..610) when in pakistani-html mode
+  useEffect(() => {
+    if (!isPakistaniHtmlView) return;
+    const cached = getCachedIndoPak15Page(indopakPage);
+    if (cached) {
+      setIndopak15Page(cached);
+      prefetchIndoPak15Neighbors(indopakPage, language);
+      return;
+    }
+    let cancelled = false;
+    fetchIndoPak15Page(indopakPage, language).then((data) => {
+      if (cancelled || !data) return;
+      setIndopak15Page(data);
+      prefetchIndoPak15Neighbors(indopakPage, language);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [indopakPage, isPakistaniHtmlView, language, reloadNonce]);
 
   // Pre-seed bundled pages (1, 562, 604) into IndexedDB on first mount so offline stats reflect them immediately
   useEffect(() => {
@@ -385,6 +433,7 @@ export default function App() {
         mediaRecorderRef.current.stop();
       }
       setCurrentPage(clamped);
+      setIndopakPage(Math.max(1, Math.min(610, clamped)));
       setActiveSection((prev) => {
         if (prev !== 'mushaf') setReturnSection(prev);
         return 'mushaf';
@@ -393,6 +442,9 @@ export default function App() {
         setPracticeMode('memorize');
         if (hideMode === 'none') setHideMode('blocks');
       }
+      liveCursorRef.current = 0;
+      lastStoppedWordIdRef.current = null;
+      lastLiveResultRef.current = null;
       setFocusedAyahNumber(null);
       setSelectedWordId(null);
       setLiveTranscript('');
@@ -481,13 +533,13 @@ export default function App() {
   }, []);
 
   const handleRevealAll = useCallback(() => {
-    if (!pageData) return;
+    if (!recitationPageData) return;
     const allIds = new Set<string>();
-    for (const ayah of pageData.ayahs) {
+    for (const ayah of recitationPageData.ayahs) {
       for (const w of ayah.words) allIds.add(w.id);
     }
     setRevealedWordIds(allIds);
-  }, [pageData]);
+  }, [recitationPageData]);
 
   const handleHideAll = useCallback(() => {
     setRevealedWordIds(new Set());
@@ -496,8 +548,8 @@ export default function App() {
 
   // Reveals the next concealed word one at a time ("İpucu" button from Screenshot 10)
   const handleHintNextWord = useCallback(() => {
-    if (!pageData) return;
-    for (const ayah of pageData.ayahs) {
+    if (!recitationPageData) return;
+    for (const ayah of recitationPageData.ayahs) {
       for (const w of ayah.words) {
         if (!revealedWordIds.has(w.id)) {
           setRevealedWordIds((prev) => {
@@ -510,7 +562,7 @@ export default function App() {
         }
       }
     }
-  }, [pageData, revealedWordIds]);
+  }, [recitationPageData, revealedWordIds]);
 
   // Play Voice Correction (Online Gemini 3.8 TTS -> Seamless Offline Arabic SpeechSynthesis fallback!)
   const playTtsCorrection = useCallback(
@@ -613,7 +665,7 @@ export default function App() {
   // Align recognized text, fire haptic/chime feedback, save to localStorage, and optionally auto-correct!
   const applyTranscriptCheck = useCallback(
     (transcriptText: string, engineUsed: 'gemini' | 'offline-speech' | 'manual') => {
-      if (!pageData) return;
+      if (!recitationPageData) return;
       const clean = transcriptText.trim();
       setLiveTranscript(clean);
       if (!clean) {
@@ -622,7 +674,10 @@ export default function App() {
       }
 
       const aligned: RecitationResult = {
-        ...alignRecitation(pageData.page, pageData.ayahs, clean, focusedAyahNumber),
+        ...alignRecitation(recitationPageData.page, recitationPageData.ayahs, clean, focusedAyahNumber, {
+          strictHifz: settings.examStrictMode,
+          waqfTolerance: true,
+        }),
         engineUsed,
       };
       setResult(aligned);
@@ -634,7 +689,7 @@ export default function App() {
 
         const firstMistakeWithWord = aligned.mistakes.find((m) => m.expectedText);
         if (firstMistakeWithWord) {
-          const targetWord = pageData.ayahs
+          const targetWord = recitationPageData.ayahs
             .flatMap((a) => a.words)
             .find(
               (w) =>
@@ -650,7 +705,7 @@ export default function App() {
         }
       }
 
-      const surahLabel = pageData.surahs
+      const surahLabel = recitationPageData.surahs
         .map((s) => getSurahLocalizedName(s.number, language, s.englishName))
         .slice(0, 2)
         .join(', ');
@@ -660,80 +715,114 @@ export default function App() {
     [
       focusedAyahNumber,
       language,
-      pageData,
+      recitationPageData,
       playTtsCorrection,
       settings.autoVoiceCorrect,
+      settings.examStrictMode,
       settings.hapticAlert,
       settings.soundAlert,
       t.labels.emptyTranscript,
     ],
   );
 
-  // Start Dual-Mode Recitation Listening (Gemini Online OR Web Speech Live Offline!)
+  // Save live stop-on-mistake prefix result once on stop (never overwrite with global skipped words)
+  const finalizeLiveSession = useCallback(() => {
+    const liveResult = lastLiveResultRef.current;
+    lastLiveResultRef.current = null;
+    if (liveResult && recitationPageData) {
+      setResult(liveResult);
+      const surahLabel = recitationPageData.surahs
+        .map((s) => getSurahLocalizedName(s.number, language, s.englishName))
+        .slice(0, 2)
+        .join(', ');
+      setUserState((prev) => recordRecitationInState(prev, liveResult, surahLabel));
+      return;
+    }
+    if (offlineTranscriptRef.current.trim()) {
+      applyTranscriptCheck(offlineTranscriptRef.current, 'offline-speech');
+    } else {
+      setActionError(t.labels.emptyTranscript);
+    }
+  }, [applyTranscriptCheck, language, recitationPageData, t.labels.emptyTranscript]);
+
+  // Start Live Streaming Recitation Tracking (colors each word green in real time, stops immediately on mistake!)
   const handleStartRecording = useCallback(async () => {
-    if (!pageData) return;
+    if (!recitationPageData) return;
     setActionError(null);
     stopTtsAudio();
     stopRefAudio();
     playStartEndCue(settings.startEndSound, 'start');
 
-    const useOfflineSpeech = !isOnline || settings.recognitionEngine === 'offline';
+    // Always prefer live streaming recognition when supported so words color immediately while reciting
+    const useLiveSpeech = isOfflineSpeechSupported();
 
-    if (useOfflineSpeech) {
-      if (!isOfflineSpeechSupported()) {
-        setActionError(t.errors.offlineSpeechUnsupported);
-        return;
-      }
-
+    if (useLiveSpeech) {
       offlineTranscriptRef.current = '';
+      liveCursorRef.current = 0;
+      lastStoppedWordIdRef.current = null;
+      lastLiveResultRef.current = null;
       setLiveTranscript('');
+      setResult(null);
+      setCoachTip('');
+      setSelectedWordId(null);
 
-      // Live mic level meter using getUserMedia if permitted
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaStreamRef.current = stream;
-        const AudioContextClass =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const audioCtx = new AudioContextClass();
-        audioCtxRef.current = audioCtx;
-        const source = audioCtx.createMediaStreamSource(stream);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 64;
-        source.connect(analyser);
-        const dataArr = new Uint8Array(analyser.frequencyBinCount);
-        const tick = () => {
-          analyser.getByteFrequencyData(dataArr);
-          const bars: number[] = [];
-          for (let i = 0; i < 12; i++) bars.push(Math.max(0.14, (dataArr[i * 2] ?? 0) / 255));
-          setMicLevels(bars);
-          rafRef.current = window.requestAnimationFrame(tick);
-        };
-        rafRef.current = window.requestAnimationFrame(tick);
-      } catch {
-        // Ignore visualizer failure if mic already held by SpeechRecognition
-      }
-
+      // Do NOT open a competing getUserMedia stream while SpeechRecognition is active!
+      // Holding getUserMedia open simultaneously starves/blocks SpeechRecognition on Android,
+      // WebView, and many desktop browsers, causing silent empty transcripts.
       const handle = startOfflineArabicSpeech({
-        onTranscript: (text) => {
+        keepAlive: true,
+        onTranscript: (text, isFinalChunk, alternatives) => {
+          const candidates = alternatives && alternatives.length > 0 ? alternatives : [text];
           offlineTranscriptRef.current = text;
           setLiveTranscript(text);
+          if (!text.trim()) return;
+
+          const live = pickBestTranscriptCandidate(
+            recitationPageData.page,
+            recitationPageData.ayahs,
+            candidates,
+            focusedAyahNumber,
+            liveCursorRef.current,
+            isFinalChunk,
+            {
+              strictHifz: settings.examStrictMode,
+              waqfTolerance: true,
+            },
+          );
+
+          if (live.result.transcript) {
+            offlineTranscriptRef.current = live.result.transcript;
+            setLiveTranscript(live.result.transcript);
+          }
+
+          liveCursorRef.current = live.lockedCursor;
+          lastLiveResultRef.current = live.result;
+          setResult(live.result);
+
+          if (live.stoppedAtWordId) {
+            if (lastStoppedWordIdRef.current !== live.stoppedAtWordId) {
+              lastStoppedWordIdRef.current = live.stoppedAtWordId;
+              triggerHapticAlert(settings.hapticAlert);
+              playMistakeChime(settings.soundAlert);
+            }
+          } else {
+            lastStoppedWordIdRef.current = null;
+          }
         },
         onError: (code) => {
-          if (code === 'not-allowed') {
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
             setActionError(t.errors.micDenied);
-          } else {
+            cleanupMicResources();
+            setIsRecording(false);
+          } else if (code === 'network') {
             setActionError(t.labels.unclearSpeechHint);
           }
-          cleanupMicResources();
-          setIsRecording(false);
         },
         onEnd: () => {
+          offlineSpeechRef.current = null;
           cleanupMicResources();
           setIsRecording(false);
-          if (offlineTranscriptRef.current.trim()) {
-            applyTranscriptCheck(offlineTranscriptRef.current, 'offline-speech');
-          }
+          finalizeLiveSession();
         },
       });
 
@@ -750,7 +839,7 @@ export default function App() {
       return;
     }
 
-    // Online Enhanced Mode: MediaRecorder -> Server Gemini 3.5 Transcribe
+    // Fallback (when browser has no Web Speech API): MediaRecorder -> Server Transcribe
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia ||
@@ -825,7 +914,7 @@ export default function App() {
             body: JSON.stringify({
               audioBase64,
               mimeType,
-              page: pageData.page,
+              page: recitationPageData.page,
               language,
             }),
           });
@@ -867,10 +956,14 @@ export default function App() {
   }, [
     applyTranscriptCheck,
     cleanupMicResources,
-    isOnline,
+    finalizeLiveSession,
+    focusedAyahNumber,
     language,
-    pageData,
-    settings.recognitionEngine,
+    recitationPageData,
+    settings.examStrictMode,
+    settings.hapticAlert,
+    settings.soundAlert,
+    settings.startEndSound,
     stopRefAudio,
     stopTtsAudio,
     t.errors.micDenied,
@@ -889,18 +982,14 @@ export default function App() {
       offlineSpeechRef.current = null;
       cleanupMicResources();
       setIsRecording(false);
-      if (offlineTranscriptRef.current.trim()) {
-        applyTranscriptCheck(offlineTranscriptRef.current, 'offline-speech');
-      } else {
-        setActionError(t.labels.emptyTranscript);
-      }
+      finalizeLiveSession();
       return;
     }
 
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
-  }, [applyTranscriptCheck, cleanupMicResources, settings.startEndSound, t.labels.emptyTranscript]);
+  }, [cleanupMicResources, finalizeLiveSession, settings.startEndSound]);
 
   // Offline-aware Reference Audio Playback (IndexedDB Blob -> Network+Cache with bitrate fallback -> Device Speech Fallback!)
   const playAyahAudioByIndex = useCallback(
@@ -1155,8 +1244,8 @@ export default function App() {
 
   const handleSelectMistake = useCallback(
     (mistake: MistakeItem) => {
-      if (!pageData) return;
-      const targetWord = pageData.ayahs
+      if (!recitationPageData) return;
+      const targetWord = recitationPageData.ayahs
         .flatMap((a) => a.words)
         .find(
           (w) =>
@@ -1166,11 +1255,14 @@ export default function App() {
         );
       if (targetWord) setSelectedWordId(targetWord.id);
     },
-    [pageData],
+    [recitationPageData],
   );
 
   const handleClearResult = useCallback(() => {
     stopTtsAudio();
+    liveCursorRef.current = 0;
+    lastStoppedWordIdRef.current = null;
+    lastLiveResultRef.current = null;
     setResult(null);
     setLiveTranscript('');
     setCoachTip('');
@@ -1274,10 +1366,137 @@ export default function App() {
     if (isRecording && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
     }
+    liveCursorRef.current = 0;
+    lastStoppedWordIdRef.current = null;
+    lastLiveResultRef.current = null;
     setActiveSection(returnSection === 'mushaf' ? 'today' : returnSection);
   }, [isRecording, returnSection, stopRefAudio, stopTtsAudio]);
 
+  // Phone hardware / browser Back button support: steps back ONE layer at a time
+  // (topmost modal/sheet -> fullscreen Mushaf -> previous section -> home)
+  const pushedHistoryDepthRef = useRef<number>(0);
+  const skipPopCountRef = useRef<number>(0);
+  const backHandlersRef = useRef({
+    ayahMenuOpen: false,
+    searchOpen: false,
+    reciterManagerOpen: false,
+    settingsOpen: false,
+    layoutSheetOpen: false,
+    activeSection: 'today' as AppSection,
+    exitMushaf: () => {},
+  });
+
+  useEffect(() => {
+    backHandlersRef.current = {
+      ayahMenuOpen: Boolean(ayahMenuTarget),
+      searchOpen,
+      reciterManagerOpen,
+      settingsOpen,
+      layoutSheetOpen,
+      activeSection,
+      exitMushaf: handleExitMushaf,
+    };
+  }, [
+    activeSection,
+    ayahMenuTarget,
+    handleExitMushaf,
+    layoutSheetOpen,
+    reciterManagerOpen,
+    searchOpen,
+    settingsOpen,
+  ]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (skipPopCountRef.current > 0) {
+        skipPopCountRef.current -= 1;
+        return;
+      }
+      if (pushedHistoryDepthRef.current > 0) {
+        pushedHistoryDepthRef.current -= 1;
+      }
+      const cur = backHandlersRef.current;
+      if (cur.ayahMenuOpen) {
+        setAyahMenuTarget(null);
+      } else if (cur.searchOpen) {
+        setSearchOpen(false);
+      } else if (cur.reciterManagerOpen) {
+        setReciterManagerOpen(false);
+      } else if (cur.settingsOpen) {
+        setSettingsOpen(false);
+      } else if (cur.layoutSheetOpen) {
+        setLayoutSheetOpen(false);
+      } else if (cur.activeSection === 'mushaf') {
+        cur.exitMushaf();
+      } else if (cur.activeSection !== 'today') {
+        setActiveSection('today');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const overlayCount =
+    (ayahMenuTarget ? 1 : 0) +
+    (layoutSheetOpen ? 1 : 0) +
+    (settingsOpen ? 1 : 0) +
+    (reciterManagerOpen ? 1 : 0) +
+    (searchOpen ? 1 : 0);
+  const sectionDepth =
+    activeSection === 'today'
+      ? 0
+      : activeSection === 'mushaf' && returnSection !== 'today'
+        ? 2
+        : 1;
+  const targetHistoryDepth = sectionDepth + overlayCount;
+
+  useEffect(() => {
+    const currentDepth = pushedHistoryDepthRef.current;
+    if (targetHistoryDepth > currentDepth) {
+      for (let i = currentDepth; i < targetHistoryDepth; i++) {
+        window.history.pushState({ hafizLayer: i + 1 }, '');
+      }
+      pushedHistoryDepthRef.current = targetHistoryDepth;
+    } else if (targetHistoryDepth < currentDepth) {
+      const delta = currentDepth - targetHistoryDepth;
+      skipPopCountRef.current += delta;
+      pushedHistoryDepthRef.current = targetHistoryDepth;
+      window.history.go(-delta);
+    }
+  }, [targetHistoryDepth]);
+
   const isMushafFullScreen = activeSection === 'mushaf';
+  const isIndoPakView =
+    viewMode === 'pakistani-html' ||
+    viewMode === 'indopak-original' ||
+    viewMode === 'indopak-clean';
+  const activeDisplayPage = isIndoPakView ? indopakPage : currentPage;
+  const activeMaxPage = isIndoPakView ? 610 : 604;
+
+  const handleMushafStepPage = useCallback(
+    (delta: number) => {
+      if (isIndoPakView) {
+        setIndopakPage((prev) => {
+          const next = Math.max(1, Math.min(610, prev + delta));
+          if (next !== prev) {
+            liveCursorRef.current = 0;
+            lastStoppedWordIdRef.current = null;
+            lastLiveResultRef.current = null;
+            setResult(null);
+            setLiveTranscript('');
+            setCoachTip('');
+            setSelectedWordId(null);
+            setFocusedAyahNumber(null);
+            setRevealedWordIds(new Set());
+          }
+          return next;
+        });
+      } else {
+        handleGoToPage(currentPage + delta);
+      }
+    },
+    [currentPage, handleGoToPage, isIndoPakView],
+  );
 
   const modeReadLabel =
     language === 'ug'
@@ -1295,14 +1514,14 @@ export default function App() {
         : language === 'en'
           ? 'Memorize'
           : 'Ezber';
-  const backLabel =
+  const listenLabel =
     language === 'ug'
-      ? 'قايتىش'
+      ? 'تىڭشاش'
       : language === 'ar'
-        ? 'رجوع'
+        ? 'استماع'
         : language === 'en'
-          ? 'Back'
-          : 'Geri';
+          ? 'Listen'
+          : 'Dinle';
 
   return (
     <div
@@ -1325,46 +1544,28 @@ export default function App() {
           onSelectSection={handleSelectSection}
           onStartMemorize={handleStartMemorizeFromHeader}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
         />
       )}
 
-      {/* Pure Mushaf overlay: ONLY tiny back arrow + subtle page number + arrows (no app name, no settings) */}
+      {/* Pure Mushaf overlay: ONLY subtle centered page/layout pill (use swipe to turn pages & phone back button to exit) */}
       {isMushafFullScreen && (
         <header className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3">
-          <div className="mx-auto flex h-[34px] max-w-[780px] items-center justify-between">
+          <div className="mx-auto flex h-[30px] max-w-[780px] items-center justify-center">
             <button
               type="button"
-              onClick={handleExitMushaf}
-              aria-label={backLabel}
-              className="h-7 px-2 rounded-full inline-flex items-center gap-0.5 text-[11px] font-medium text-[#52525b]/75 dark:text-[#a1a1aa]/75 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              onClick={() => setLayoutSheetOpen(true)}
+              aria-label={t.actions.layoutMenu}
+              title={t.actions.layoutMenu}
+              className="h-6.5 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#52525b]/80 dark:text-[#a1a1aa]/80 hover:bg-black/5 dark:hover:bg-white/10 transition-colors tabular-nums select-none cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
+              <Layers className="w-3 h-3 shrink-0" />
+              <span>
+                {isIndoPakView
+                  ? `${indopakPage} / 610`
+                  : `${currentJuz} · ${currentPage}`}
+              </span>
             </button>
-
-            <div className="text-[10.5px] font-medium text-[#71717a]/75 dark:text-[#a1a1aa]/70 tabular-nums select-none">
-              {currentJuz} · {currentPage}
-            </div>
-
-            <div className="flex items-center gap-0 shrink-0">
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => handleGoToPage(currentPage - 1)}
-                aria-label={t.actions.prevPage}
-                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#71717a]/70 dark:text-[#a1a1aa]/70 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-20 cursor-pointer"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={currentPage >= 604}
-                onClick={() => handleGoToPage(currentPage + 1)}
-                aria-label={t.actions.nextPage}
-                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#71717a]/70 dark:text-[#a1a1aa]/70 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-20 cursor-pointer"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-            </div>
           </div>
         </header>
       )}
@@ -1372,7 +1573,7 @@ export default function App() {
       <main
         className={`flex-1 w-full mx-auto ${
           isMushafFullScreen
-            ? 'min-h-0 max-w-[780px] px-0 sm:px-2 pb-[82px] flex flex-col overflow-hidden'
+            ? 'min-h-0 max-w-[820px] px-0 sm:px-2 pb-[58px] flex flex-col overflow-hidden'
             : 'max-w-[1440px] px-2 sm:px-4 md:px-6 pt-2 pb-[84px]'
         }`}
       >
@@ -1386,6 +1587,7 @@ export default function App() {
             onOpenPage={handleGoToPage}
             onOpenCourse={handleOpenCoursePage}
             onOpenMistakes={() => setActiveSection('mistakes')}
+            onOpenTajweed={() => setActiveSection('tajweed')}
             onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
@@ -1424,7 +1626,7 @@ export default function App() {
           <MushafStage
             t={t}
             language={language}
-            pageData={pageData}
+            pageData={recitationPageData}
             loading={pageLoading}
             error={pageError}
             onRetryLoad={() => setReloadNonce((n) => n + 1)}
@@ -1451,6 +1653,37 @@ export default function App() {
             onSpeakWord={handleVoiceCorrectWord}
             isSpeakingTts={isGeneratingTts || isPlayingTts}
             immersionMode
+            indopakPage={indopakPage}
+            indopak15Data={isPakistaniHtmlView ? indopak15Page : null}
+            onPrevPage={() => handleMushafStepPage(-1)}
+            onNextPage={() => handleMushafStepPage(1)}
+            canGoPrev={activeDisplayPage > 1}
+            canGoNext={activeDisplayPage < activeMaxPage}
+            onOpenAyahMenu={setAyahMenuTarget}
+          />
+        )}
+
+        {activeSection === 'tajweed' && (
+          <TajweedCorrectionView
+            t={t}
+            language={language}
+            pageData={pageData}
+            pageLoading={pageLoading}
+            currentPage={currentPage}
+            tajweedColorsOnMushaf={settings.tajweedColors}
+            onToggleTajweedOnMushaf={() =>
+              handleUpdateSettings({ tajweedColors: !settings.tajweedColors })
+            }
+            onGoToPage={(pg) => {
+              const clamped = Math.max(1, Math.min(604, Math.floor(pg)));
+              setCurrentPage(clamped);
+              setUserState((prev) => ({ ...prev, lastPage: clamped }));
+            }}
+            onOpenMushaf={(pg) => handleGoToPage(pg, false)}
+            onHearWord={handleVoiceCorrectWord}
+            playingAyahNumber={playingAyahNumber}
+            onTogglePlayAyah={handleTogglePlayAyah}
+            isSpeakingTts={isGeneratingTts || isPlayingTts}
           />
         )}
 
@@ -1526,169 +1759,134 @@ export default function App() {
         )}
       </main>
 
-      {/* Minimal Pure Mushaf Bottom Bar: Translucent [Okuma/Ezber] + [Mic] + Tiny Color Legend Strip */}
+      {/* Pure Full-Screen Mushaf Bottom Margin: Icon-Only Translucent Controls + Whisper-Tiny Edge Color Key */}
       {isMushafFullScreen && (
-        <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(6px,env(safe-area-inset-bottom))] pt-1">
-          <div className="mx-auto max-w-[740px] flex flex-col gap-1.5">
-            {/* Compact transient status strip only when recording, error, or result is active */}
-            {(isRecording || isTranscribing || actionError || result) && (
-              <div className="pointer-events-auto rounded-2xl border border-[#e5e7eb]/70 dark:border-[#303030]/70 bg-[#ffffff]/85 dark:bg-[#1e1e1e]/85 backdrop-blur-md shadow-md px-3 py-2 flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  {isRecording && (
-                    <div className="flex items-center gap-2 text-xs text-[#111111] dark:text-[#f5f5f5]">
-                      <span className="w-2 h-2 rounded-full bg-[#ef4444] animate-pulse shrink-0" />
-                      <span className="tabular-nums font-semibold shrink-0">
-                        {Math.floor(recordingSeconds / 60)}:{String(recordingSeconds % 60).padStart(2, '0')}
-                      </span>
-                      <span
-                        dir="rtl"
-                        className="font-quran text-base truncate text-[#374151] dark:text-[#d4d4d8]"
-                      >
-                        {liveTranscript || '...'}
-                      </span>
-                    </div>
-                  )}
-
-                  {!isRecording && isTranscribing && (
-                    <div className="flex items-center gap-2 text-xs font-medium text-[#149964] dark:text-[#55e6a5]">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>{t.actions.analyzing}</span>
-                    </div>
-                  )}
-
-                  {!isRecording && !isTranscribing && actionError && (
-                    <div className="text-xs font-medium text-[#dc2626] dark:text-[#f87171] truncate">
-                      {actionError}
-                    </div>
-                  )}
-
-                  {!isRecording && !isTranscribing && !actionError && result && (
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-bold tabular-nums text-[#149964] dark:text-[#55e6a5]">
-                        %{result.accuracy}
-                      </span>
-                      {result.mistakes.length > 0 ? (
-                        <span className="text-[#dc2626] dark:text-[#f87171] font-medium">
-                          {result.mistakes.length} {t.nav.mistakes}
-                        </span>
-                      ) : (
-                        <span className="text-[#149964] dark:text-[#55e6a5] font-medium">
-                          {t.labels.correct}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {!isRecording && !isTranscribing && result && result.mistakes.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={isGeneratingTts}
-                      onClick={isPlayingTts ? stopTtsAudio : handleVoiceCorrectAll}
-                      className="h-7 px-2.5 rounded-full bg-[#55e6a5]/90 text-[#092117] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                    >
-                      <Volume2 className="w-3 h-3" />
-                      <span>{isPlayingTts ? t.actions.stopVoice : t.actions.voiceCorrection}</span>
-                    </button>
-                  )}
-                  {!isRecording && !isTranscribing && (actionError || result) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionError(null);
-                        handleClearResult();
-                      }}
-                      aria-label={t.actions.close}
-                      className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#6b7280] hover:bg-black/6 dark:hover:bg-white/10 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Translucent Pure Controls: [Okuma | Ezber]  ...  [Mic FAB] */}
+        <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(4px,env(safe-area-inset-bottom))]">
+          <div className="mx-auto max-w-[780px] flex flex-col gap-1">
+            {/* Floating translucent icon-only controls (zero text clutter over the Mushaf!) */}
             <div className="flex items-center justify-between gap-2 px-0.5">
+              {/* Left: Read / Hide-Memorize icon switch */}
               <div
                 role="tablist"
                 aria-label="Page mode"
-                className="pointer-events-auto h-10 p-0.5 rounded-full bg-[#ffffff]/55 dark:bg-[#1a1a1a]/55 border border-black/10 dark:border-white/15 inline-flex items-center gap-0.5 backdrop-blur-md shadow-xs"
+                className="pointer-events-auto h-9 p-0.5 rounded-full bg-[#ffffff]/40 dark:bg-[#1a1a1a]/40 border border-black/10 dark:border-white/15 inline-flex items-center gap-0.5 backdrop-blur-md"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={practiceMode === 'read'}
+                  aria-label={modeReadLabel}
+                  title={modeReadLabel}
                   onClick={() => {
                     setPracticeMode('read');
                     setRevealedWordIds(new Set());
                   }}
-                  className={`h-8.5 px-4 rounded-full text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
                     practiceMode === 'read'
-                      ? 'bg-[#111111]/80 dark:bg-[#f2f2f2]/85 text-white dark:text-[#111111]'
-                      : 'text-[#374151]/85 dark:text-[#d4d4d8]/85 hover:text-[#111111] dark:hover:text-white'
+                      ? 'bg-[#111111]/75 dark:bg-[#f2f2f2]/80 text-white dark:text-[#111111]'
+                      : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
                   }`}
                 >
-                  {modeReadLabel}
+                  <BookOpen className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={practiceMode === 'memorize'}
+                  aria-label={modeMemorizeLabel}
+                  title={modeMemorizeLabel}
                   onClick={() => {
                     setPracticeMode('memorize');
                     if (hideMode === 'none') setHideMode('lines');
                     setRevealedWordIds(new Set());
                   }}
-                  className={`h-8.5 px-4 rounded-full text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
                     practiceMode === 'memorize'
-                      ? 'bg-[#111111]/80 dark:bg-[#f2f2f2]/85 text-white dark:text-[#111111]'
-                      : 'text-[#374151]/85 dark:text-[#d4d4d8]/85 hover:text-[#111111] dark:hover:text-white'
+                      ? 'bg-[#0d4e38]/82 dark:bg-[#55e6a5]/82 text-white dark:text-[#06291b]'
+                      : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
                   }`}
                 >
-                  {modeMemorizeLabel}
+                  <EyeOff className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <button
-                type="button"
-                disabled={!pageData || isTranscribing}
-                onClick={isRecording ? handleStopRecording : handleStartRecording}
-                aria-label={isRecording ? t.actions.stopRecording : t.actions.startRecording}
-                title={isRecording ? t.actions.stopRecording : t.actions.startRecording}
-                className={`pointer-events-auto w-12 h-12 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0 backdrop-blur-md border ${
-                  isRecording
-                    ? 'bg-[#ef4444]/85 border-[#ef4444]/50 text-white shadow-lg animate-pulse'
-                    : 'bg-[#55e6a5]/70 hover:bg-[#55e6a5]/88 border-[#26c485]/45 text-[#06291b] shadow-md'
-                }`}
-              >
-                {isTranscribing ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : isRecording ? (
-                  <Square className="w-4.5 h-4.5 fill-current" />
-                ) : (
-                  <Mic className="w-5.5 h-5.5 stroke-[2.2]" />
-                )}
-              </button>
+              {/* Right: Translucent Tajweed shortcut + Listen + Live Mic icons */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSelectSection('tajweed')}
+                  aria-label={t.nav.tajweed}
+                  title={t.nav.tajweed}
+                  className="pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#0b5a8a]/85 dark:text-[#6bc5f8]/90"
+                >
+                  <Sparkles className="w-4 h-4 stroke-[2]" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!pageData}
+                  onClick={handleTogglePageAudio}
+                  aria-label={isPlayingPageAudio ? t.actions.stopVoice : listenLabel}
+                  title={isPlayingPageAudio ? t.actions.stopVoice : listenLabel}
+                  className={`pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 cursor-pointer shrink-0 backdrop-blur-md border ${
+                    isPlayingPageAudio
+                      ? 'bg-[#0d4e38]/80 dark:bg-[#55e6a5]/80 border-[#26c485]/50 text-white dark:text-[#06291b]'
+                      : 'bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#1f2937]/85 dark:text-[#e4e4e7]/85'
+                  }`}
+                >
+                  {isPlayingPageAudio ? (
+                    <Pause className="w-3.5 h-3.5 fill-current" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 stroke-[2]" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!pageData || isTranscribing}
+                  onClick={isRecording ? handleStopRecording : handleStartRecording}
+                  aria-label={isRecording ? t.actions.stopRecording : t.actions.startRecording}
+                  title={
+                    actionError
+                      ? actionError
+                      : isRecording
+                        ? t.actions.stopRecording
+                        : t.actions.startRecording
+                  }
+                  className={`pointer-events-auto relative w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0 backdrop-blur-md border ${
+                    isRecording
+                      ? result && result.wrongCount > 0
+                        ? 'bg-[#ef4444]/85 border-[#fca5a5]/70 text-white ring-2 ring-[#ef4444]/45 animate-pulse'
+                        : 'bg-[#10b981]/82 border-[#6ee7b7]/60 text-white ring-2 ring-[#10b981]/35 animate-pulse'
+                      : 'bg-[#10b981]/52 hover:bg-[#10b981]/74 dark:bg-[#55e6a5]/58 dark:hover:bg-[#55e6a5]/78 border-[#059669]/35 dark:border-[#55e6a5]/45 text-[#052e22]'
+                  }`}
+                >
+                  {isTranscribing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isRecording ? (
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  ) : (
+                    <Mic className="w-4.5 h-4.5 stroke-[2.2]" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            {/* Ultra-compact Color Legend Strip at very bottom of Mushaf */}
-            <div className="flex items-center justify-center gap-3 px-2 py-0.5 text-[9.5px] font-medium text-[#52525b]/80 dark:text-[#a1a1aa]/80 select-none">
+            {/* Whisper-thin color key tucked along the bottom margin edge of the Mushaf */}
+            <div className="flex items-center justify-center gap-3 text-[8.5px] leading-none font-medium text-[#52525b]/68 dark:text-[#a1a1aa]/65 select-none">
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2.5 h-[3px] rounded-full bg-[#16a34a]" />
+                <span className="w-2 h-[2px] rounded-full bg-[#16a34a]" />
                 {t.labels.correct}
               </span>
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2.5 h-[3px] rounded-full bg-[#ef4444]" />
+                <span className="w-2 h-[2px] rounded-full bg-[#ef4444]" />
                 {t.labels.wrong}
               </span>
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2.5 h-[3px] rounded-full bg-[#eab308]" />
+                <span className="w-2 h-[2px] rounded-full bg-[#eab308]" />
                 {t.labels.skipped}
               </span>
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2.5 h-[3px] rounded-full bg-[#7c3aed]" />
+                <span className="w-2 h-[2px] rounded-full bg-[#7c3aed]" />
                 {t.labels.legendUnclear}
               </span>
             </div>
@@ -1767,6 +1965,19 @@ export default function App() {
         onAddCustomReciter={handleAddCustomReciter}
         onRemoveCustomReciter={handleRemoveCustomReciter}
         onRefreshOfflineStats={refreshOfflineStats}
+      />
+
+      <VoiceSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        language={language}
+        onJumpToAyah={(pg) => handleGoToPage(pg)}
+      />
+
+      <AyahLongPressSheet
+        target={ayahMenuTarget}
+        language={language}
+        onClose={() => setAyahMenuTarget(null)}
       />
     </div>
   );

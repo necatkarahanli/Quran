@@ -333,6 +333,9 @@ export function SettingsModal({
 
   const layoutOptions: { id: ViewMode; title: string; desc: string }[] = [
     { id: 'medina', title: t.views.medina, desc: t.views.medinaDesc },
+    { id: 'pakistani-html', title: t.views.pakistaniHtml, desc: t.views.pakistaniHtmlDesc },
+    { id: 'indopak-original', title: t.views.indopakOriginal, desc: t.views.indopakOriginalDesc },
+    { id: 'indopak-clean', title: t.views.indopakClean, desc: t.views.indopakCleanDesc },
     { id: 'adaptive', title: t.views.adaptive, desc: t.views.adaptiveDesc },
     { id: 'ayah', title: t.views.ayah, desc: t.views.ayahDesc },
     { id: 'word', title: t.views.word, desc: t.views.wordDesc },
