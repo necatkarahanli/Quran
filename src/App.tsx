@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   ChevronLeft,
   ChevronsLeft,
@@ -1663,58 +1664,76 @@ export default function App() {
     splashPreview,
   ]);
 
-  // Reliable Android hardware / browser Back button handler:
-  // Always keeps a single baseline guard entry on the history stack so pressing Back
-  // steps cleanly through ONE layer (modal -> fullscreen Mushaf -> previous section -> home)
-  // instead of abruptly closing the app.
+  // Reliable Android hardware / browser / WebView Back button handler:
+  // Always steps back ONE layer (modal -> sheet -> fullscreen Mushaf -> previous section -> home)
+  // instead of abruptly closing the app. Also registers window.__kuranimHandleBack for native APK builds.
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const handleStepBack = (): boolean => {
+      const cur = backHandlersRef.current;
+      if (cur.splashPreviewOpen) {
+        setShowSplash(false);
+        setSplashPreview(false);
+        return true;
+      }
+      if (cur.pageMistakesOpen) {
+        setPageMistakesOpen(false);
+        return true;
+      }
+      if (cur.ayahMenuOpen) {
+        setAyahMenuTarget(null);
+        return true;
+      }
+      if (cur.searchOpen) {
+        setSearchOpen(false);
+        return true;
+      }
+      if (cur.reciterManagerOpen) {
+        setReciterManagerOpen(false);
+        return true;
+      }
+      if (cur.settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (cur.layoutSheetOpen) {
+        setLayoutSheetOpen(false);
+        return true;
+      }
+      if (cur.activeSection === 'mushaf') {
+        cur.exitMushaf();
+        return true;
+      }
+      if (cur.activeSection !== 'today') {
+        setActiveSection('today');
+        return true;
+      }
+      return false;
+    };
+
+    const win = window as unknown as { __kuranimHandleBack?: () => boolean };
+    win.__kuranimHandleBack = handleStepBack;
+
+    // Seed two guard entries so aggressive WebView back gestures still fire popstate inside the app
     const state = window.history.state as { hafizGuard?: boolean } | null;
     if (!state?.hafizGuard) {
       window.history.pushState({ hafizGuard: true }, '');
     }
 
     const onPopState = () => {
-      const cur = backHandlersRef.current;
-      let handled = false;
-
-      if (cur.splashPreviewOpen) {
-        setShowSplash(false);
-        setSplashPreview(false);
-        handled = true;
-      } else if (cur.pageMistakesOpen) {
-        setPageMistakesOpen(false);
-        handled = true;
-      } else if (cur.ayahMenuOpen) {
-        setAyahMenuTarget(null);
-        handled = true;
-      } else if (cur.searchOpen) {
-        setSearchOpen(false);
-        handled = true;
-      } else if (cur.reciterManagerOpen) {
-        setReciterManagerOpen(false);
-        handled = true;
-      } else if (cur.settingsOpen) {
-        setSettingsOpen(false);
-        handled = true;
-      } else if (cur.layoutSheetOpen) {
-        setLayoutSheetOpen(false);
-        handled = true;
-      } else if (cur.activeSection === 'mushaf') {
-        cur.exitMushaf();
-        handled = true;
-      } else if (cur.activeSection !== 'today') {
-        setActiveSection('today');
-        handled = true;
-      }
-
+      const handled = handleStepBack();
       if (handled) {
         window.history.pushState({ hafizGuard: true }, '');
       }
     };
 
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (win.__kuranimHandleBack === handleStepBack) {
+        delete win.__kuranimHandleBack;
+      }
+    };
   }, []);
 
   const isMushafFullScreen = activeSection === 'mushaf';
@@ -1803,10 +1822,10 @@ export default function App() {
         />
       )}
 
-      {/* Pure Mushaf overlay: ONLY subtle centered page/layout pill (use swipe to turn pages & phone back button to exit) */}
+      {/* Pure Mushaf top header: centered page/layout pill + clear one-step Back button in top-right */}
       {isMushafFullScreen && (
-        <header className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3">
-          <div className="mx-auto flex h-[30px] max-w-[780px] items-center justify-center">
+        <header dir="ltr" className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3">
+          <div className="relative mx-auto flex h-[34px] max-w-[780px] items-center justify-center">
             <button
               type="button"
               onClick={() => setLayoutSheetOpen(true)}
@@ -1820,6 +1839,32 @@ export default function App() {
                   ? `${indopakPage} / 610`
                   : `${currentJuz} · ${currentPage}`}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExitMushaf}
+              aria-label={
+                language === 'ug'
+                  ? 'ئارقىغا قايتىش'
+                  : language === 'ar'
+                    ? 'رجوع'
+                    : language === 'en'
+                      ? 'Go back'
+                      : 'Geri'
+              }
+              title={
+                language === 'ug'
+                  ? 'ئارقىغا قايتىش'
+                  : language === 'ar'
+                    ? 'رجوع'
+                    : language === 'en'
+                      ? 'Go back'
+                      : 'Geri'
+              }
+              className="absolute right-0 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full inline-flex items-center justify-center bg-black/[0.06] hover:bg-black/[0.12] dark:bg-white/[0.1] dark:hover:bg-white/[0.18] text-[#1f2937] dark:text-[#f4f4f5] transition-colors active:scale-95 cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4 stroke-[2.2]" />
             </button>
           </div>
         </header>

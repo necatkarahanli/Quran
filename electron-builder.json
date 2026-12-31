@@ -1,11 +1,11 @@
 {
   "appId": "com.kuranim.app",
-  "productName": "Kuranim",
+  "productName": "Quranim",
   "asar": true,
   "npmRebuild": false,
   "extraMetadata": {
-    "description": "Kur'an'im - Cevrimdisi Medine Mushafi ve Ezber Studyosu",
-    "author": "Kur'an'im <support@kuranim.local>"
+    "description": "Quranim - Cevrimdisi Medine Mushafi ve Ezber Studyosu",
+    "author": "Quranim <support@quranim.local>"
   },
   "directories": {
     "output": "release"
@@ -25,13 +25,13 @@
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
-    "shortcutName": "Kur'an'ım",
+    "shortcutName": "Quranim",
     "installerIcon": "build/icon.ico",
     "uninstallerIcon": "build/icon.ico",
     "installerHeaderIcon": "build/icon.ico"
   },
   "portable": {
-    "artifactName": "Kuranim-Windows-Portable-${version}.${ext}"
+    "artifactName": "Quranim-Windows-Portable-${version}.${ext}"
   },
   "mac": {
     "target": [
@@ -44,8 +44,8 @@
     "identity": null
   },
   "dmg": {
-    "title": "Kur'an'ım",
-    "artifactName": "Kuranim-macOS-${arch}-${version}.${ext}"
+    "title": "Quranim",
+    "artifactName": "Quranim-macOS-${arch}-${version}.${ext}"
   },
   "linux": {
     "target": [
@@ -54,7 +54,7 @@
     ],
     "icon": "build/icons",
     "category": "Education",
-    "maintainer": "Kur'an'ım <support@kuranim.local>",
-    "artifactName": "Kuranim-Linux-${arch}-${version}.${ext}"
+    "maintainer": "Quranim <support@quranim.local>",
+    "artifactName": "Quranim-Linux-${arch}-${version}.${ext}"
   }
 }

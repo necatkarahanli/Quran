@@ -736,7 +736,7 @@ export function SettingsModal({
                     'Tarayıcı adres çubuğu olmadan, tam ekran ve çevrimdışı çalışan uygulama simgesiyle telefonunuza ekleyin.',
                     'تور كۆرگۈچ ئادرېس سىزىقىسىز، تولۇق ئېكران ۋە تورسىز ئىشلەيدىغان ئەپ سۈپىتىدە قوشۇڭ.',
                     'أضفه إلى شاشتك الرئيسية ليعمل بملء الشاشة وبدون شريط المتصفح وبدون إنترنت.',
-                    'Add Kur’an’ım to your home screen to run full-screen without browser bars and offline.',
+                    'Add Quranim to your home screen to run full-screen without browser bars and offline.',
                   )}
                 </p>
                 {isInstallable && (

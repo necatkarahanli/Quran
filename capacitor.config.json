@@ -1,6 +1,6 @@
 {
   "appId": "com.kuranim.app",
-  "appName": "Kur'an'ım",
+  "appName": "Quranim",
   "webDir": "dist",
   "android": {
     "allowMixedContent": true,
@@ -9,7 +9,7 @@
   "ios": {
     "contentInset": "automatic",
     "backgroundColor": "#0f3a43",
-    "scheme": "Kuranim",
+    "scheme": "Quranim",
     "limitsNavigationsToAppBoundDomains": false
   },
   "server": {

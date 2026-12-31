@@ -114,6 +114,7 @@ export function MadinaHtmlRenderer({
   );
   const [failed, setFailed] = useState(false);
   const [pageScale, setPageScale] = useState<number>(1);
+  const pageScaleRef = useRef<number>(1);
   const [natSize, setNatSize] = useState<{ w: number; h: number } | null>(null);
 
   // Load bundled offline Madina 1405H engine once
@@ -134,8 +135,9 @@ export function MadinaHtmlRenderer({
     };
   }, [onReadyFailed]);
 
-  // Measure container width+height AND rendered 15-line page box so the ENTIRE printed page
-  // always fits on ONE screen simultaneously (even if text gets small on compact phones).
+  // Measure container width+height AND the true unscaled rendered 15-line page box
+  // (including overflowing ayah rosettes and diacritics) so BOTH left and right edges
+  // always fit centered on ONE screen with balanced margins.
   useEffect(() => {
     const container = containerRef.current;
     const host = tagRef.current;
@@ -145,19 +147,74 @@ export function MadinaHtmlRenderer({
     const recalc = () => {
       const availW = container.clientWidth;
       const availH = container.clientHeight;
+      if (availW <= 0) return;
+
+      const curScale = pageScaleRef.current > 0 ? pageScaleRef.current : 1;
+      const lines = host.querySelectorAll<HTMLElement>('.quran-madina-html-line');
+      let maxLineW = 0;
+      let minLeft = Infinity;
+      let maxRight = -Infinity;
+      let minTop = Infinity;
+      let maxBottom = -Infinity;
+
+      lines.forEach((ln) => {
+        maxLineW = Math.max(maxLineW, ln.offsetWidth, ln.scrollWidth);
+        const r = ln.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          minLeft = Math.min(minLeft, r.left);
+          maxRight = Math.max(maxRight, r.right);
+          minTop = Math.min(minTop, r.top);
+          maxBottom = Math.max(maxBottom, r.bottom);
+        }
+      });
+
+      const contentEl = (host.firstElementChild as HTMLElement | null) ?? host;
       const rect = host.getBoundingClientRect();
-      const natW = Math.max(host.offsetWidth, host.scrollWidth, pageScale > 0 ? Math.round(rect.width / pageScale) : 0);
-      const natH = Math.max(host.offsetHeight, host.scrollHeight, pageScale > 0 ? Math.round(rect.height / pageScale) : 0);
-      if (availW <= 0 || natW <= 0 || natH <= 0) return;
+      const bboxW =
+        Number.isFinite(minLeft) && Number.isFinite(maxRight) && maxRight > minLeft
+          ? (maxRight - minLeft) / curScale
+          : 0;
+      const bboxH =
+        Number.isFinite(minTop) && Number.isFinite(maxBottom) && maxBottom > minTop
+          ? (maxBottom - minTop) / curScale
+          : 0;
+
+      const natW = Math.ceil(
+        Math.max(
+          maxLineW,
+          bboxW,
+          contentEl.scrollWidth,
+          contentEl.offsetWidth,
+          host.scrollWidth,
+          host.offsetWidth,
+          rect.width > 0 ? rect.width / curScale : 0,
+        ),
+      );
+      const natH = Math.ceil(
+        Math.max(
+          bboxH,
+          contentEl.scrollHeight,
+          contentEl.offsetHeight,
+          host.scrollHeight,
+          host.offsetHeight,
+          rect.height > 0 ? rect.height / curScale : 0,
+        ),
+      );
+      if (natW <= 0 || natH <= 0) return;
 
       setNatSize((prev) => (prev && prev.w === natW && prev.h === natH ? prev : { w: natW, h: natH }));
 
-      const scaleX = Math.max(0.25, (availW - 2) / natW);
-      if (fitToContainer && availH > 40) {
-        const scaleY = Math.max(0.25, (availH - 2) / natH);
-        setPageScale(Math.max(0.25, Math.min(2.1, Math.min(scaleX, scaleY))));
-      } else {
-        setPageScale(Math.max(0.25, Math.min(2.1, scaleX)));
+      const safePadX = 16; // Balanced breathing room on both left & right edges
+      const safePadY = 6;
+      const scaleX = Math.max(0.25, (availW - safePadX) / natW);
+      const nextScale =
+        fitToContainer && availH > 40
+          ? Math.max(0.25, Math.min(2.1, Math.min(scaleX, (availH - safePadY) / natH)))
+          : Math.max(0.25, Math.min(2.1, scaleX));
+
+      if (Math.abs(nextScale - pageScaleRef.current) > 0.004) {
+        pageScaleRef.current = nextScale;
+        setPageScale(nextScale);
       }
     };
 
@@ -185,18 +242,20 @@ export function MadinaHtmlRenderer({
       });
     }
 
-    const t1 = window.setTimeout(scheduleRecalc, 120);
-    const t2 = window.setTimeout(scheduleRecalc, 420);
+    const t1 = window.setTimeout(scheduleRecalc, 140);
+    const t2 = window.setTimeout(scheduleRecalc, 480);
+    const t3 = window.setTimeout(scheduleRecalc, 950);
 
     return () => {
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
       ro.disconnect();
       mo.disconnect();
     };
-  }, [fitToContainer, page, pageScale, ready]);
+  }, [fitToContainer, page, ready]);
 
   // Fast lookups for alignment, QuranWord metadata, and historical mistakes
   const alignmentByWordId = useMemo(() => {
@@ -416,20 +475,21 @@ export function MadinaHtmlRenderer({
 
   if (failed) return null;
 
-  const wrapperStyle: React.CSSProperties = natSize
-    ? {
-        width: `${Math.round(natSize.w * pageScale)}px`,
-        height: `${Math.round(natSize.h * pageScale)}px`,
-      }
-    : {};
+  const wrapperStyle: React.CSSProperties =
+    !fitToContainer && natSize
+      ? {
+          height: `${Math.ceil(natSize.h * pageScale) + 8}px`,
+        }
+      : {};
 
   return (
     <div
       ref={containerRef}
       dir="ltr"
-      className={`w-full flex items-center justify-center overflow-hidden select-text ${
+      className={`relative w-full overflow-hidden select-text ${
         fitToContainer ? 'h-full min-h-0 flex-1' : 'py-1'
       }`}
+      style={wrapperStyle}
     >
       {!ready ? (
         <div className="w-full h-full min-h-[240px] flex flex-col items-center justify-center gap-3">
@@ -437,43 +497,41 @@ export function MadinaHtmlRenderer({
         </div>
       ) : (
         <div
-          dir="ltr"
-          className="relative flex items-center justify-center shrink-0 overflow-hidden"
-          style={wrapperStyle}
+          dir="rtl"
+          className="absolute left-1/2 top-1/2 w-max max-w-none flex items-center justify-center"
+          style={
+            {
+              width: 'max-content',
+              maxWidth: 'none',
+              color: isDark ? '#f2f2f2' : '#111111',
+              '--qmh-background': 'transparent',
+              '--qmh-header': isDark ? '#f2f2f2' : '#111111',
+              '--qmh-highlight': isDark ? 'rgba(85,230,165,0.2)' : 'rgba(255,243,176,0.9)',
+              '--qmh-error': isDark ? 'rgba(239,68,68,0.28)' : 'rgba(245,198,203,0.9)',
+              '--qmh-highlight-text': isDark ? '#f2f2f2' : '#111111',
+              '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
+              fontSize: `${BASE_QMH_FONT}px`,
+              transform: `translate(-50%, -50%) scale(${pageScale})`,
+              transformOrigin: 'center center',
+            } as React.CSSProperties
+          }
         >
-          <div
-            dir="rtl"
-            className="inline-flex items-center justify-center shrink-0"
-            style={
-              {
-                color: isDark ? '#f2f2f2' : '#111111',
-                '--qmh-background': 'transparent',
-                '--qmh-header': isDark ? '#f2f2f2' : '#111111',
-                '--qmh-highlight': isDark ? 'rgba(85,230,165,0.2)' : 'rgba(255,243,176,0.9)',
-                '--qmh-error': isDark ? 'rgba(239,68,68,0.28)' : 'rgba(245,198,203,0.9)',
-                '--qmh-highlight-text': isDark ? '#f2f2f2' : '#111111',
-                '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
-                fontSize: `${BASE_QMH_FONT}px`,
-                transform: `scale(${pageScale})`,
-                transformOrigin: 'center center',
-              } as React.CSSProperties
-            }
-          >
-            {/* @ts-expect-error Custom element registered by bundled quran-madina-html */}
-            <quran-madina-html
-              ref={tagRef}
-              key={`qmh-p-${page}`}
-              page={String(page)}
-              headless="true"
-              actions="none"
-              style={{
-                display: 'inline-flex',
-                fontSize: `${BASE_QMH_FONT}px`,
-                backgroundColor: 'transparent',
-                color: isDark ? '#f2f2f2' : '#111111',
-              }}
-            />
-          </div>
+          {/* @ts-expect-error Custom element registered by bundled quran-madina-html */}
+          <quran-madina-html
+            ref={tagRef}
+            key={`qmh-p-${page}`}
+            page={String(page)}
+            headless="true"
+            actions="none"
+            style={{
+              display: 'inline-block',
+              width: 'max-content',
+              maxWidth: 'none',
+              fontSize: `${BASE_QMH_FONT}px`,
+              backgroundColor: 'transparent',
+              color: isDark ? '#f2f2f2' : '#111111',
+            }}
+          />
         </div>
       )}
     </div>

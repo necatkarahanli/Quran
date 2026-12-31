@@ -26,8 +26,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: "Kur'an'ım — Medine Mushafı ve Ezber Stüdyosu",
-          short_name: "Kur'an'ım",
+          name: 'Quranim — Medine Mushafı ve Ezber Stüdyosu',
+          short_name: 'Quranim',
           description:
             "Çevrimdışı çalışan Medine Mushafı (1405) Kur'an ezber ve taklit stüdyosu: 30 cüz, 604 sayfa, tecvid renkleri, canlı okuma kontrolü ve dört dil desteği.",
           theme_color: '#161616',

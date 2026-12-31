@@ -293,7 +293,7 @@ export interface Translations {
 
 export const TRANSLATIONS: Record<Language, Translations> = {
   tr: {
-    brand: "Kur'an'ım",
+    brand: 'Quranim',
     dir: 'ltr',
     langName: 'Türkçe',
     nav: {
@@ -1166,7 +1166,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
   },
 
   en: {
-    brand: "Kur'an'ım",
+    brand: 'Quranim',
     dir: 'ltr',
     langName: 'English',
     nav: {

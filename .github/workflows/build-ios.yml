@@ -36,7 +36,7 @@ jobs:
             npx cap add ios
           fi
 
-      - name: Apply Kur'an'ım app icon & microphone permissions to iOS project
+      - name: Apply Quranim app icon & microphone permissions to iOS project
         run: |
           python3 - <<'PY'
           import plistlib, shutil
@@ -76,11 +76,11 @@ jobs:
             clean build
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app
-          zip -r ../../Kuranim-iOS-unsigned.ipa Payload
+          zip -r ../../Quranim-iOS-unsigned.ipa Payload
 
-      - name: Upload Kur'an'ım iOS IPA
+      - name: Upload Quranim iOS IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Kuranim-iOS
-          path: Kuranim-iOS-unsigned.ipa
+          name: Quranim-iOS
+          path: Quranim-iOS-unsigned.ipa
           retention-days: 30

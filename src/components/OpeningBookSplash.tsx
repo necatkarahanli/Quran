@@ -30,7 +30,7 @@ const GOLDEN_MOTES = [
  */
 export function OpeningBookSplash({
   onDone,
-  title = "Kur'an'ım",
+  title = 'Quranim',
   previewMode = false,
   language = 'tr',
 }: OpeningBookSplashProps) {
@@ -381,7 +381,7 @@ export function OpeningBookSplash({
           <span className="h-[1px] flex-1 bg-gradient-to-r from-[#e5c158] to-transparent" />
         </div>
 
-        <div className="mt-2 text-[12px] font-semibold tracking-[0.26em] uppercase text-[#55e6a5]/95">
+        <div className="mt-2 text-[13px] font-semibold tracking-[0.22em] text-[#55e6a5]/95">
           {title}
         </div>
       </div>

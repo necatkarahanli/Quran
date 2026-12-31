@@ -93,7 +93,7 @@ function createWindow(port) {
     height: 780,
     minWidth: 380,
     minHeight: 560,
-    title: "Kur'an'ım",
+    title: 'Quranim',
     backgroundColor: '#141414',
     autoHideMenuBar: true,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
