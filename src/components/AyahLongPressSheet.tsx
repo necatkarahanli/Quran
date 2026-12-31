@@ -7,6 +7,7 @@ import {
   Copy,
   Languages,
   Loader2,
+  PlayCircle,
   Share2,
   X,
 } from 'lucide-react';
@@ -24,6 +25,8 @@ import type { Language } from '../types';
 export interface AyahLongPressTarget {
   surahNumber: number;
   ayahNumberInSurah: number;
+  wordId?: string;
+  wordText?: string;
   arabicText?: string;
   cachedTranslation?: string;
 }
@@ -34,6 +37,7 @@ interface AyahLongPressSheetProps {
   target: AyahLongPressTarget | null;
   language: Language;
   onClose: () => void;
+  onStartFromAyah?: (surahNumber: number, ayahNumberInSurah: number, wordId?: string) => void;
 }
 
 interface CopyBundle {
@@ -52,6 +56,9 @@ interface CopyBundle {
   loadError: string;
   retry: string;
   ayahWord: string;
+  startFromHere: string;
+  startFromHereDesc: string;
+  startFromWordDesc: string;
 }
 
 const SHEET_COPY: Record<Language, CopyBundle> = {
@@ -71,6 +78,9 @@ const SHEET_COPY: Record<Language, CopyBundle> = {
     loadError: 'İçerik yüklenemedi. İnternet bağlantınızı kontrol edin.',
     retry: 'Tekrar Dene',
     ayahWord: 'Ayet',
+    startFromHere: 'Buradan Ezbere Başla',
+    startFromHereDesc: 'Canlı mikrofon takibini bu ayetten başlat',
+    startFromWordDesc: 'Canlı takibi seçilen kelimeden başlat',
   },
   ug: {
     translation: 'تەرجىمە',
@@ -88,6 +98,9 @@ const SHEET_COPY: Record<Language, CopyBundle> = {
     loadError: 'مەزمۇن يۈكلەنمىدى. تور ئۇلىنىشىنى تەكشۈرۈڭ.',
     retry: 'قايتا سىناش',
     ayahWord: 'ئايەت',
+    startFromHere: 'مۇشۇ يەردىن يادلاشنى باشلاش',
+    startFromHereDesc: 'جانلىق مىكروفون كۆزىتىشىنى بۇ ئايەتتىن باشلاش',
+    startFromWordDesc: 'جانلىق كۆزىتىشنى تاللانغان كەلىمىدىن باشلاش',
   },
   ar: {
     translation: 'الترجمة / المعنى',
@@ -105,6 +118,9 @@ const SHEET_COPY: Record<Language, CopyBundle> = {
     loadError: 'تعذر تحميل المحتوى. تحقق من الاتصال بالإنترنت.',
     retry: 'إعادة المحاولة',
     ayahWord: 'آية',
+    startFromHere: 'ابدأ الحفظ من هنا',
+    startFromHereDesc: 'بدء التتبع المباشر بالميكروفون من هذه الآية',
+    startFromWordDesc: 'بدء التتبع المباشر من الكلمة المحددة',
   },
   en: {
     translation: 'Translation',
@@ -122,10 +138,18 @@ const SHEET_COPY: Record<Language, CopyBundle> = {
     loadError: 'Could not load content. Please check your connection.',
     retry: 'Retry',
     ayahWord: 'Ayah',
+    startFromHere: 'Start Memorizing From Here',
+    startFromHereDesc: 'Begin live mic tracking from this ayah',
+    startFromWordDesc: 'Begin live mic tracking from this word',
   },
 };
 
-export function AyahLongPressSheet({ target, language, onClose }: AyahLongPressSheetProps) {
+export function AyahLongPressSheet({
+  target,
+  language,
+  onClose,
+  onStartFromAyah,
+}: AyahLongPressSheetProps) {
   const c = SHEET_COPY[language];
   const isRtl = language === 'ar' || language === 'ug';
   const tafsirEditions = TAFSIR_EDITIONS_BY_LANG[language];
@@ -413,9 +437,33 @@ export function AyahLongPressSheet({ target, language, onClose }: AyahLongPressS
             </div>
           )}
 
-          {/* 1. Three-Option Menu */}
+          {/* 1. Action Menu */}
           {view === 'menu' && (
             <div className="space-y-2.5">
+              {/* Start memorizing / live tracking from this word or ayah */}
+              {onStartFromAyah && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStartFromAyah(target.surahNumber, target.ayahNumberInSurah, target.wordId);
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-3.5 p-3.5 rounded-2xl border border-[#149964]/45 dark:border-[#55e6a5]/45 bg-[#55e6a5]/12 dark:bg-[#55e6a5]/14 hover:bg-[#55e6a5]/22 transition-colors text-start cursor-pointer"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#149964] dark:bg-[#55e6a5] text-white dark:text-[#092117] flex items-center justify-center shrink-0">
+                    <PlayCircle className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[#0b4b31] dark:text-[#55e6a5]">
+                      {c.startFromHere}
+                    </div>
+                    <div className="text-xs text-[#2d624c] dark:text-[#a8e9cc] truncate">
+                      {target.wordId ? c.startFromWordDesc : c.startFromHereDesc}
+                    </div>
+                  </div>
+                </button>
+              )}
+
               {/* Option 1: Tercüme */}
               <button
                 type="button"

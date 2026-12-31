@@ -179,6 +179,7 @@ export interface FeedbackSettings {
   connectionErrorAlert: boolean;
   examStrictMode: boolean;
   autoVoiceCorrect: boolean;
+  tajweedStrictPass?: boolean; // false = >=50% standard pass, true = >=80% tajweed strict pass
   recognitionEngine: RecognitionEngine;
   dailyGoalPages: number;
   reminderEnabled: boolean;
@@ -197,6 +198,7 @@ export interface UserState {
   language: Language;
   theme: 'light' | 'dark';
   themePreference?: ThemePreference;
+  defaultViewMode?: ViewMode;
   lastPage: number;
   bookmarks: number[];
   pageProgress: Record<number, PageProgress>;

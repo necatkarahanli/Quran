@@ -9,6 +9,7 @@ import type {
   StoredMistakeRecord,
   ThemePreference,
   UserState,
+  ViewMode,
 } from '../types';
 import { isValidReciterId } from '../data/reciters';
 
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: FeedbackSettings = {
   connectionErrorAlert: true,
   examStrictMode: false,
   autoVoiceCorrect: false,
+  tajweedStrictPass: false,
   recognitionEngine: 'auto',
   dailyGoalPages: 2,
   reminderEnabled: false,
@@ -33,7 +35,7 @@ export const DEFAULT_SETTINGS: FeedbackSettings = {
   reciterId: 'ar.alafasy',
   playbackRate: 1,
   ayahRepeatCount: 1,
-  imitationPassScore: 90,
+  imitationPassScore: 50,
   imitationAutoAdvance: true,
   quranFont: 'scheherazade',
   quranFontSize: 30,
@@ -143,6 +145,10 @@ export function loadUserState(): UserState {
         typeof parsed.settings?.autoVoiceCorrect === 'boolean'
           ? parsed.settings.autoVoiceCorrect
           : DEFAULT_SETTINGS.autoVoiceCorrect,
+      tajweedStrictPass:
+        typeof parsed.settings?.tajweedStrictPass === 'boolean'
+          ? parsed.settings.tajweedStrictPass
+          : DEFAULT_SETTINGS.tajweedStrictPass,
       recognitionEngine:
         parsed.settings?.recognitionEngine === 'offline' ? 'offline' : 'auto',
       dailyGoalPages:
@@ -177,7 +183,7 @@ export function loadUserState(): UserState {
           : DEFAULT_SETTINGS.ayahRepeatCount,
       imitationPassScore:
         typeof parsed.settings?.imitationPassScore === 'number' &&
-        [85, 90, 100].includes(parsed.settings.imitationPassScore)
+        [50, 80, 85, 90, 100].includes(parsed.settings.imitationPassScore)
           ? parsed.settings.imitationPassScore
           : DEFAULT_SETTINGS.imitationPassScore,
       imitationAutoAdvance:
@@ -222,10 +228,25 @@ export function loadUserState(): UserState {
           : null,
     };
 
+    const validViewModes: ViewMode[] = [
+      'medina',
+      'pakistani-html',
+      'indopak-original',
+      'indopak-clean',
+      'adaptive',
+      'ayah',
+      'word',
+    ];
+    const validDefaultViewMode: ViewMode =
+      parsed.defaultViewMode && validViewModes.includes(parsed.defaultViewMode)
+        ? parsed.defaultViewMode
+        : 'medina';
+
     return {
       language: validLang,
       theme: validTheme,
       themePreference: validThemePreference,
+      defaultViewMode: validDefaultViewMode,
       lastPage: validPage,
       bookmarks: Array.isArray(parsed.bookmarks)
         ? parsed.bookmarks.filter((p) => typeof p === 'number' && p >= 1 && p <= 604)

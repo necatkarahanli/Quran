@@ -30,6 +30,8 @@ import { LearningCourseView } from './components/LearningCourseView';
 import { TajweedCorrectionView } from './components/TajweedCorrectionView';
 import { VoiceSearchModal } from './components/VoiceSearchModal';
 import { AyahLongPressSheet, type AyahLongPressTarget } from './components/AyahLongPressSheet';
+import { OpeningBookSplash } from './components/OpeningBookSplash';
+import { useIdleWakeLock } from './utils/wakeLock';
 import { TRANSLATIONS } from './i18n/translations';
 import { JUZ_LIST, getJuzForPage, getSurahLocalizedName } from './data/quranIndex';
 import { getBundledPage } from './data/bundledPages';
@@ -117,7 +119,9 @@ function pickSupportedAudioMime(): string {
 const DEFAULT_MIC_BARS = [0.18, 0.25, 0.22, 0.3, 0.2, 0.28, 0.24, 0.19, 0.26, 0.2, 0.23, 0.17];
 
 export default function App() {
+  useIdleWakeLock(10 * 60 * 1000);
   const isOnline = useOnlineStatus();
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [userState, setUserState] = useState<UserState>(() => loadUserState());
   const [activeSection, setActiveSection] = useState<AppSection>('today');
   const [returnSection, setReturnSection] = useState<AppSection>('today');
@@ -126,8 +130,14 @@ export default function App() {
   const [indopakPage, setIndopakPage] = useState<number>(() =>
     Math.max(1, Math.min(610, loadUserState().lastPage)),
   );
-  // Default to Medina Mushaf (1405) with Translation strictly OFF until requested!
-  const [viewMode, setViewMode] = useState<ViewMode>('medina');
+  // Restore user's chosen default Mushaf layout until they change it
+  const [viewMode, setViewModeState] = useState<ViewMode>(
+    () => loadUserState().defaultViewMode || 'medina',
+  );
+  const handleChangeViewMode = useCallback((next: ViewMode) => {
+    setViewModeState(next);
+    setUserState((prev) => ({ ...prev, defaultViewMode: next }));
+  }, []);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('read');
   const [hideMode, setHideMode] = useState<HideMode>('lines');
   const [revealedWordIds, setRevealedWordIds] = useState<Set<string>>(() => new Set());
@@ -197,8 +207,15 @@ export default function App() {
   const offlineSpeechRef = useRef<{ stop: (silent?: boolean) => void } | null>(null);
   const offlineTranscriptRef = useRef<string>('');
   const liveCursorRef = useRef<number>(0);
+  const startFromWordIdRef = useRef<string | null>(null);
   const lastStoppedWordIdRef = useRef<string | null>(null);
   const lastLiveResultRef = useRef<RecitationResult | null>(null);
+  const autoAdvanceTimerRef = useRef<number | null>(null);
+  const autoAdvanceGuardPageRef = useRef<number | null>(null);
+  const recitationPageDataRef = useRef<QuranPageData | null>(null);
+  const focusedAyahRef = useRef<number | null>(null);
+  const viewModeRef = useRef<ViewMode>(viewMode);
+  const settingsRef = useRef<FeedbackSettings>(userState.settings);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
@@ -761,6 +778,11 @@ export default function App() {
       liveCursorRef.current = 0;
       lastStoppedWordIdRef.current = null;
       lastLiveResultRef.current = null;
+      autoAdvanceGuardPageRef.current = null;
+      if (autoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
       setLiveTranscript('');
       setResult(null);
       setCoachTip('');
@@ -772,20 +794,24 @@ export default function App() {
       const handle = startOfflineArabicSpeech({
         keepAlive: true,
         onTranscript: (text, isFinalChunk, alternatives) => {
+          const activeData = recitationPageDataRef.current;
+          if (!activeData) return;
           const candidates = alternatives && alternatives.length > 0 ? alternatives : [text];
           offlineTranscriptRef.current = text;
           setLiveTranscript(text);
           if (!text.trim()) return;
 
           const live = pickBestTranscriptCandidate(
-            recitationPageData.page,
-            recitationPageData.ayahs,
+            activeData.page,
+            activeData.ayahs,
             candidates,
-            focusedAyahNumber,
+            focusedAyahRef.current,
             liveCursorRef.current,
             isFinalChunk,
             {
-              strictHifz: settings.examStrictMode,
+              strictHifz: settingsRef.current.examStrictMode,
+              tajweedStrict: settingsRef.current.tajweedStrictPass,
+              startFromWordId: startFromWordIdRef.current,
               waqfTolerance: true,
             },
           );
@@ -802,11 +828,48 @@ export default function App() {
           if (live.stoppedAtWordId) {
             if (lastStoppedWordIdRef.current !== live.stoppedAtWordId) {
               lastStoppedWordIdRef.current = live.stoppedAtWordId;
-              triggerHapticAlert(settings.hapticAlert);
-              playMistakeChime(settings.soundAlert);
+              triggerHapticAlert(settingsRef.current.hapticAlert);
+              playMistakeChime(settingsRef.current.soundAlert);
             }
           } else {
             lastStoppedWordIdRef.current = null;
+          }
+
+          // Auto-advance to next Mushaf page when current page finishes accurately while reading/memorizing
+          if (
+            live.allCompleted &&
+            !live.stoppedAtWordId &&
+            focusedAyahRef.current === null &&
+            autoAdvanceGuardPageRef.current !== activeData.page
+          ) {
+            const vm = viewModeRef.current;
+            const isIndo =
+              vm === 'pakistani-html' || vm === 'indopak-original' || vm === 'indopak-clean';
+            const maxPg = isIndo ? 610 : 604;
+            if (activeData.page < maxPg) {
+              autoAdvanceGuardPageRef.current = activeData.page;
+              const nextPg = activeData.page + 1;
+              if (autoAdvanceTimerRef.current !== null) {
+                window.clearTimeout(autoAdvanceTimerRef.current);
+              }
+              autoAdvanceTimerRef.current = window.setTimeout(() => {
+                autoAdvanceTimerRef.current = null;
+                liveCursorRef.current = 0;
+                startFromWordIdRef.current = null;
+                lastStoppedWordIdRef.current = null;
+                lastLiveResultRef.current = null;
+                offlineTranscriptRef.current = '';
+                setResult(null);
+                setLiveTranscript('');
+                setRevealedWordIds(new Set());
+                if (isIndo) {
+                  setIndopakPage(nextPg);
+                } else {
+                  setCurrentPage(nextPg);
+                  setUserState((prev) => ({ ...prev, lastPage: nextPg }));
+                }
+              }, 650);
+            }
           }
         },
         onError: (code) => {
@@ -1238,9 +1301,73 @@ export default function App() {
     }
   }, [isOnline, language, result, t.errors.transcribeFailed]);
 
-  const handleSelectWord = useCallback((word: QuranWord) => {
-    setSelectedWordId(word.id);
-  }, []);
+  // Keep refs synchronized with the latest page, mode, focus & settings for live mic callbacks
+  useEffect(() => {
+    recitationPageDataRef.current = recitationPageData;
+    focusedAyahRef.current = focusedAyahNumber;
+    viewModeRef.current = viewMode;
+    settingsRef.current = userState.settings;
+  }, [focusedAyahNumber, recitationPageData, userState.settings, viewMode]);
+
+  const handleSelectWord = useCallback(
+    (word: QuranWord) => {
+      setSelectedWordId(word.id);
+      if (isRecording) return;
+      const ayah = recitationPageData?.ayahs.find(
+        (a) =>
+          a.surahNumber === word.surahNumber &&
+          a.numberInSurah === word.ayahNumberInSurah,
+      );
+      setAyahMenuTarget({
+        surahNumber: word.surahNumber,
+        ayahNumberInSurah: word.ayahNumberInSurah,
+        wordId: word.id,
+        wordText: word.text,
+        arabicText: ayah?.text,
+        cachedTranslation: ayah?.translation,
+      });
+    },
+    [isRecording, recitationPageData],
+  );
+
+  const handleStartFromAyah = useCallback(
+    (surahNumber: number, ayahNumberInSurah: number, wordId?: string) => {
+      const ayah = recitationPageDataRef.current?.ayahs.find(
+        (a) => a.surahNumber === surahNumber && a.numberInSurah === ayahNumberInSurah,
+      );
+      const targetWordId = wordId || ayah?.words[0]?.id || null;
+      startFromWordIdRef.current = targetWordId;
+      liveCursorRef.current = 0;
+      lastStoppedWordIdRef.current = null;
+      lastLiveResultRef.current = null;
+      setFocusedAyahNumber(null);
+      setResult(null);
+      setLiveTranscript('');
+      setSelectedWordId(targetWordId);
+
+      // Reveal words prior to the starting point if in hidden memorize mode so user sees context
+      if (practiceMode === 'memorize' && hideMode !== 'none' && recitationPageDataRef.current && targetWordId) {
+        const allWords = recitationPageDataRef.current.ayahs.flatMap((a) => a.words);
+        const startIdx = allWords.findIndex((w) => w.id === targetWordId);
+        if (startIdx > 0) {
+          setRevealedWordIds((prev) => {
+            const next = new Set(prev);
+            for (let i = 0; i < startIdx; i++) next.add(allWords[i].id);
+            return next;
+          });
+        }
+      }
+
+      if (offlineSpeechRef.current) {
+        offlineSpeechRef.current.stop(true);
+        offlineSpeechRef.current = null;
+      }
+      window.setTimeout(() => {
+        handleStartRecording();
+      }, 120);
+    },
+    [handleStartRecording, hideMode, practiceMode],
+  );
 
   const handleSelectMistake = useCallback(
     (mistake: MistakeItem) => {
@@ -1261,6 +1388,7 @@ export default function App() {
   const handleClearResult = useCallback(() => {
     stopTtsAudio();
     liveCursorRef.current = 0;
+    startFromWordIdRef.current = null;
     lastStoppedWordIdRef.current = null;
     lastLiveResultRef.current = null;
     setResult(null);
@@ -1406,64 +1534,52 @@ export default function App() {
     settingsOpen,
   ]);
 
+  // Reliable Android hardware / browser Back button handler:
+  // Always keeps a single baseline guard entry on the history stack so pressing Back
+  // steps cleanly through ONE layer (modal -> fullscreen Mushaf -> previous section -> home)
+  // instead of abruptly closing the app.
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const state = window.history.state as { hafizGuard?: boolean } | null;
+    if (!state?.hafizGuard) {
+      window.history.pushState({ hafizGuard: true }, '');
+    }
+
     const onPopState = () => {
-      if (skipPopCountRef.current > 0) {
-        skipPopCountRef.current -= 1;
-        return;
-      }
-      if (pushedHistoryDepthRef.current > 0) {
-        pushedHistoryDepthRef.current -= 1;
-      }
       const cur = backHandlersRef.current;
+      let handled = false;
+
       if (cur.ayahMenuOpen) {
         setAyahMenuTarget(null);
+        handled = true;
       } else if (cur.searchOpen) {
         setSearchOpen(false);
+        handled = true;
       } else if (cur.reciterManagerOpen) {
         setReciterManagerOpen(false);
+        handled = true;
       } else if (cur.settingsOpen) {
         setSettingsOpen(false);
+        handled = true;
       } else if (cur.layoutSheetOpen) {
         setLayoutSheetOpen(false);
+        handled = true;
       } else if (cur.activeSection === 'mushaf') {
         cur.exitMushaf();
+        handled = true;
       } else if (cur.activeSection !== 'today') {
         setActiveSection('today');
+        handled = true;
+      }
+
+      if (handled) {
+        window.history.pushState({ hafizGuard: true }, '');
       }
     };
+
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
-
-  const overlayCount =
-    (ayahMenuTarget ? 1 : 0) +
-    (layoutSheetOpen ? 1 : 0) +
-    (settingsOpen ? 1 : 0) +
-    (reciterManagerOpen ? 1 : 0) +
-    (searchOpen ? 1 : 0);
-  const sectionDepth =
-    activeSection === 'today'
-      ? 0
-      : activeSection === 'mushaf' && returnSection !== 'today'
-        ? 2
-        : 1;
-  const targetHistoryDepth = sectionDepth + overlayCount;
-
-  useEffect(() => {
-    const currentDepth = pushedHistoryDepthRef.current;
-    if (targetHistoryDepth > currentDepth) {
-      for (let i = currentDepth; i < targetHistoryDepth; i++) {
-        window.history.pushState({ hafizLayer: i + 1 }, '');
-      }
-      pushedHistoryDepthRef.current = targetHistoryDepth;
-    } else if (targetHistoryDepth < currentDepth) {
-      const delta = currentDepth - targetHistoryDepth;
-      skipPopCountRef.current += delta;
-      pushedHistoryDepthRef.current = targetHistoryDepth;
-      window.history.go(-delta);
-    }
-  }, [targetHistoryDepth]);
 
   const isMushafFullScreen = activeSection === 'mushaf';
   const isIndoPakView =
@@ -1684,6 +1800,10 @@ export default function App() {
             playingAyahNumber={playingAyahNumber}
             onTogglePlayAyah={handleTogglePlayAyah}
             isSpeakingTts={isGeneratingTts || isPlayingTts}
+            tajweedStrictPass={settings.tajweedStrictPass}
+            onToggleTajweedStrict={() =>
+              handleUpdateSettings({ tajweedStrictPass: !settings.tajweedStrictPass })
+            }
           />
         )}
 
@@ -1692,6 +1812,7 @@ export default function App() {
             t={t}
             language={language}
             mistakes={userState.savedMistakes}
+            tajweedStrictPass={settings.tajweedStrictPass}
             onOpenPage={handleGoToPage}
             onHearWord={handleVoiceCorrectWord}
             onToggleResolved={handleToggleMistakeResolved}
@@ -1900,7 +2021,7 @@ export default function App() {
         t={t}
         language={language}
         viewMode={viewMode}
-        onChangeViewMode={setViewMode}
+        onChangeViewMode={handleChangeViewMode}
         fontSize={fontSize}
         onChangeFontSize={(sz) => handleUpdateSettings({ quranFontSize: sz })}
         tajweedColors={settings.tajweedColors}
@@ -1927,7 +2048,7 @@ export default function App() {
         currentPage={currentPage}
         currentJuz={currentJuz}
         viewMode={viewMode}
-        onChangeViewMode={setViewMode}
+        onChangeViewMode={handleChangeViewMode}
         hideMode={hideMode}
         onChangeHideMode={(mode) => {
           setHideMode(mode);
@@ -1978,7 +2099,12 @@ export default function App() {
         target={ayahMenuTarget}
         language={language}
         onClose={() => setAyahMenuTarget(null)}
+        onStartFromAyah={handleStartFromAyah}
       />
+
+      {showSplash && (
+        <OpeningBookSplash onDone={() => setShowSplash(false)} title={t.brand} />
+      )}
     </div>
   );
 }

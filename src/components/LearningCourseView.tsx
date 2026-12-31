@@ -408,9 +408,12 @@ export function LearningCourseView({
       setStatusError(null);
       const speechSupported = isOfflineSpeechSupported();
       const useOffline =
-        (mode === 'course' && speechSupported) ||
+        speechSupported ||
         !isOnline ||
         settings.recognitionEngine === 'offline';
+      const effectivePassScore = settings.tajweedStrictPass
+        ? 80
+        : Math.min(settings.imitationPassScore || 50, 50);
 
       if (useOffline) {
         if (!speechSupported) {
@@ -429,15 +432,10 @@ export function LearningCourseView({
           setExamRecording(true);
         }
 
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          streamRef.current = stream;
-          attachVisualizer(stream);
-        } catch {
-          // SpeechRecognition can still open mic directly
-        }
-
+        // Do NOT call getUserMedia alongside SpeechRecognition: holding an open
+        // MediaStream starves Android WebView's SpeechRecognizer and causes empty transcripts.
         const handle = startOfflineArabicSpeech({
+          keepAlive: true,
           onTranscript: (txt) => {
             offlineTextRef.current = txt;
             if (mode !== 'course') {
@@ -454,6 +452,7 @@ export function LearningCourseView({
                 const liveAligned: RecitationResult = {
                   ...alignRecitation(pageData.page, [targetAyah], txt.trim(), targetAyah.number, {
                     strictHifz: settings.examStrictMode,
+                    tajweedStrict: settings.tajweedStrictPass,
                     waqfTolerance: true,
                   }),
                   engineUsed: 'offline-speech',
@@ -464,7 +463,7 @@ export function LearningCourseView({
                 const allCorrect =
                   liveAligned.totalExpected > 0 &&
                   liveAligned.correctCount >= liveAligned.totalExpected;
-                const meetsScore = liveAligned.accuracy >= settings.imitationPassScore;
+                const meetsScore = liveAligned.accuracy >= effectivePassScore;
                 const guardKey = `${pageData.page}:${targetIdx}`;
 
                 if (
@@ -485,7 +484,7 @@ export function LearningCourseView({
                     }
                     cleanupVisualizer();
                     evaluateAyahRef.current(targetIdx, finalSnapshot, 'offline-speech');
-                  }, 380);
+                  }, 420);
                 }
               }
             }
@@ -904,13 +903,13 @@ export function LearningCourseView({
           : 'space-y-4'
       }
     >
-      {/* Ultra-compact Single-Line Header + 3-Tab Switcher */}
-      <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[#e5e7eb] dark:border-[#2a2a2a]">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Responsive Header + 3-Tab Switcher (zero text overlap on narrow phones) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#e5e7eb] dark:border-[#2a2a2a]">
+        <div className="flex items-center gap-2 min-w-0 max-w-full">
           <div className="w-7 h-7 rounded-lg bg-[#55e6a5] text-[#092117] flex items-center justify-center shrink-0">
             <GraduationCap className="w-4 h-4" />
           </div>
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#eceef0] dark:bg-[#262626]">
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#eceef0] dark:bg-[#262626] overflow-x-auto quiet-scroll min-w-0">
             {(
               [
                 { id: 'taklit', label: t.courseView.tabTaklit },
@@ -928,7 +927,7 @@ export function LearningCourseView({
                   setCourseOptionsOpen(false);
                   setSubTab(tab.id);
                 }}
-                className={`px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   subTab === tab.id
                     ? 'bg-white dark:bg-[#323232] text-[#128c5c] dark:text-[#55e6a5] shadow-xs'
                     : 'text-[#52525b] dark:text-[#a1a1aa]'
@@ -941,7 +940,20 @@ export function LearningCourseView({
         </div>
 
         {isTaklit && (
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 ms-auto">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({ tajweedStrictPass: !settings.tajweedStrictPass })
+              }
+              className={`h-7 px-2 rounded-md border text-[10.5px] font-semibold whitespace-nowrap cursor-pointer ${
+                settings.tajweedStrictPass
+                  ? 'border-[#9e3f0f]/45 bg-[#9e3f0f]/12 text-[#9e3f0f] dark:border-[#fca86d]/45 dark:text-[#fca86d]'
+                  : 'border-[#149964]/40 bg-[#55e6a5]/14 text-[#0b6842] dark:text-[#55e6a5]'
+              }`}
+            >
+              {settings.tajweedStrictPass ? '%80' : '%50'}
+            </button>
             <button
               type="button"
               disabled={currentPage <= 1}
@@ -1477,13 +1489,18 @@ export function LearningCourseView({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#6b7280] dark:text-[#a1a1aa]">{t.courseView.passThresholdLabel}</span>
                   <div className="flex gap-1">
-                    {[85, 90, 100].map((pct) => (
+                    {[50, 80, 90, 100].map((pct) => (
                       <button
                         key={pct}
                         type="button"
-                        onClick={() => onUpdateSettings({ imitationPassScore: pct })}
+                        onClick={() =>
+                          onUpdateSettings({
+                            imitationPassScore: pct,
+                            tajweedStrictPass: pct >= 80,
+                          })
+                        }
                         className={`px-1.5 py-0.5 rounded border tabular-nums cursor-pointer ${
-                          settings.imitationPassScore === pct
+                          (settings.tajweedStrictPass ? 80 : settings.imitationPassScore) === pct
                             ? 'border-[#9a7b3b] bg-[#9a7b3b] text-white font-semibold'
                             : 'border-[#e0e2e5] dark:border-[#363636]'
                         }`}
@@ -1561,6 +1578,10 @@ export function LearningCourseView({
           language={language}
           pageData={pageData}
           tajweedColors={settings.tajweedColors}
+          tajweedStrictPass={settings.tajweedStrictPass}
+          onToggleTajweedStrict={() =>
+            onUpdateSettings({ tajweedStrictPass: !settings.tajweedStrictPass })
+          }
           onPlayAyah={(ayah) => {
             stopAllMedia();
             playSingleAyahOnce(ayah, runIdRef.current);

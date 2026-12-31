@@ -58,6 +58,8 @@ interface TajweedCorrectionViewProps {
   playingAyahNumber: number | null;
   onTogglePlayAyah: (ayah: QuranAyah) => void;
   isSpeakingTts: boolean;
+  tajweedStrictPass?: boolean;
+  onToggleTajweedStrict?: () => void;
 }
 
 interface RuleMeta {
@@ -230,6 +232,8 @@ export function TajweedCorrectionView({
   playingAyahNumber,
   onTogglePlayAyah,
   isSpeakingTts,
+  tajweedStrictPass = false,
+  onToggleTajweedStrict,
 }: TajweedCorrectionViewProps) {
   const [ruleFilter, setRuleFilter] = useState<RuleFilter>('all');
   const [selectedWord, setSelectedWord] = useState<{ word: QuranWord; ayah: QuranAyah } | null>(null);
@@ -392,12 +396,12 @@ export function TajweedCorrectionView({
           pageData.ayahs,
           transcriptRef.current.trim(),
           practiceAyahNum,
-          { waqfTolerance: true },
+          { waqfTolerance: true, tajweedStrict: tajweedStrictPass },
         );
         setCheckResult(res);
       }
     },
-    [pageData, practiceAyahNum],
+    [pageData, practiceAyahNum, tajweedStrictPass],
   );
 
   const toggleListeningForAyah = useCallback(
@@ -426,6 +430,7 @@ export function TajweedCorrectionView({
           if (!text.trim()) return;
           const res = alignRecitation(pageData.page, pageData.ayahs, text, ayahNumber, {
             waqfTolerance: true,
+            tajweedStrict: tajweedStrictPass,
           });
           setCheckResult(res);
         },
@@ -448,7 +453,14 @@ export function TajweedCorrectionView({
       speechHandleRef.current = handle;
       setIsListening(true);
     },
-    [isListening, pageData, stopListening, t.errors.micDenied, t.errors.offlineSpeechUnsupported],
+    [
+      isListening,
+      pageData,
+      stopListening,
+      t.errors.micDenied,
+      t.errors.offlineSpeechUnsupported,
+      tajweedStrictPass,
+    ],
   );
 
   const handleJumpPage = (e: React.FormEvent) => {
@@ -466,15 +478,19 @@ export function TajweedCorrectionView({
     .map((s) => getSurahLocalizedName(s.number, language, s.englishName))
     .join(' · ');
 
+  const passTarget = tajweedStrictPass ? 80 : 50;
+
   return (
-    <section className="space-y-4">
+    <section className="flex flex-col h-[calc(100dvh-108px)] sm:h-[calc(100dvh-118px)] min-h-[500px] overflow-hidden gap-3">
+      {/* FIXED TOP PANE: Header + rule filters + live correct/wrong/score panel never scroll away */}
+      <div className="shrink-0 space-y-2.5 max-h-[48%] overflow-y-auto quiet-scroll pb-1">
       {/* Header */}
-      <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-3.5 sm:p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-[#149964] dark:text-[#55e6a5] shrink-0" />
-              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#141414] dark:text-[#f2f2f2]">
+              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-[#141414] dark:text-[#f2f2f2]">
                 {pick(
                   'Tecvit Düzeltme',
                   'تەجۋىد تۈزىتىش',
@@ -483,17 +499,34 @@ export function TajweedCorrectionView({
                 )}
               </h1>
             </div>
-            <p className="mt-1 text-xs sm:text-sm text-[#6b7280] dark:text-[#a1a1aa]">
+            <p className="mt-0.5 text-xs text-[#6b7280] dark:text-[#a1a1aa] line-clamp-1">
               {pick(
-                'Kalkale, gunne, med ve vasıl kurallarını kelime kelime inceleyin, dinleyin ve okuyarak test edin.',
-                'قەلقەلە، غۇننە، مەد ۋە ۋاسل قائىدىلىرىنى كەلىمە بويىچە تەكشۈرۈپ، تىڭشاپ ۋە ئوقۇپ سىناڭ.',
-                'راجع أحكام القلقلة والغنة والمد والوصل كلمة بكلمة، واستمع واختبر قراءتك مباشرة.',
-                'Inspect Qalqalah, Ghunnah, Madd, and Wasl rules word by word, listen, and check your recitation.',
+                'Kalkale, gunne, med ve vasıl kurallarını okuyarak test edin. Doğruluk paneli üstte sabit kalır.',
+                'قەلقەلە، غۇننە، مەد ۋە ۋاسل قائىدىلىرىنى تەكشۈرۈڭ. توغرا/خاتا كۆرسەتكۈچ ئۈستىدە مۇقىم تۇرىدۇ.',
+                'راجع أحكام التجويد مباشرة. لوحة الصواب والخطأ تبقى ثابتة في الأعلى.',
+                'Check tajweed rules live. The accuracy panel stays pinned at the top.',
               )}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {onToggleTajweedStrict && (
+              <button
+                type="button"
+                onClick={onToggleTajweedStrict}
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  tajweedStrictPass
+                    ? 'border-[#9e3f0f]/45 bg-[#9e3f0f]/12 text-[#9e3f0f] dark:border-[#fca86d]/45 dark:text-[#fca86d]'
+                    : 'border-[#149964]/40 bg-[#55e6a5]/14 text-[#0b6842] dark:text-[#55e6a5]'
+                }`}
+              >
+                <span>
+                  {tajweedStrictPass
+                    ? pick('Tecvitli (%80)', 'تەجۋىدلىك (%80)', 'مجود (80%)', 'Strict (80%)')
+                    : pick('Standart (%50)', 'ئۆلچەملىك (%50)', 'قياسي (50%)', 'Standard (50%)')}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleTajweedOnMushaf}
@@ -673,14 +706,23 @@ export function TajweedCorrectionView({
 
       {/* Recitation Tajweed Diagnosis Summary */}
       {checkResult && (
-        <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-4 space-y-3">
+        <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-3 space-y-2 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <span className="text-lg font-bold tabular-nums text-[#149964] dark:text-[#55e6a5]">
+              <span
+                className={`text-lg font-bold tabular-nums ${
+                  checkResult.accuracy >= passTarget
+                    ? 'text-[#149964] dark:text-[#55e6a5]'
+                    : 'text-[#dc2626] dark:text-[#fca5a5]'
+                }`}
+              >
                 %{checkResult.accuracy}
               </span>
               <span className="text-xs text-[#52525b] dark:text-[#a1a1aa] tabular-nums">
                 {t.labels.correct}: {checkResult.correctCount} · {t.labels.wrong}: {checkResult.wrongCount}
+              </span>
+              <span className="text-[11px] font-medium text-[#6b7280] dark:text-[#9ca3af] tabular-nums">
+                ({pick('Hedef', 'نىشان', 'الهدف', 'Pass')}: %{passTarget})
               </span>
             </div>
             <button
@@ -751,9 +793,12 @@ export function TajweedCorrectionView({
         </div>
       )}
 
-      {/* Main Content: Word inspection panel + Ayah cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-8 space-y-3">
+      </div>
+
+      {/* SCROLLABLE LOWER HALF: Verses scroll independently beneath the pinned feedback panel */}
+      <div className="flex-1 min-h-0 overflow-y-auto quiet-scroll pe-0.5 pb-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-8 space-y-3">
           {pageLoading || !pageData ? (
             <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-10 flex items-center justify-center">
               <div className="w-7 h-7 rounded-full border-2 border-[#55e6a5]/30 border-t-[#26c485] animate-spin" />
@@ -1033,6 +1078,7 @@ export function TajweedCorrectionView({
             </div>
           </div>
         </aside>
+        </div>
       </div>
     </section>
   );

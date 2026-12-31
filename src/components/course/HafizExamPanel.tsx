@@ -32,6 +32,8 @@ interface HafizExamPanelProps {
   onStartMicForAyah: (ayah: QuranAyah, onResult: (transcript: string) => void) => void;
   onStopMic: () => void;
   onScoreRecorded: (passed: boolean) => void;
+  tajweedStrictPass?: boolean;
+  onToggleTajweedStrict?: () => void;
 }
 
 function getWholeWordTajweedClass(text: string, enabled: boolean): string {
@@ -51,6 +53,8 @@ export function HafizExamPanel({
   onStartMicForAyah,
   onStopMic,
   onScoreRecorded,
+  tajweedStrictPass = false,
+  onToggleTajweedStrict,
 }: HafizExamPanelProps) {
   const [questionAyah, setQuestionAyah] = useState<QuranAyah | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -86,18 +90,33 @@ export function HafizExamPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageData?.page]);
 
+  const passThreshold = tajweedStrictPass ? 80 : 50;
+
+  // Live word-by-word alignment while user speaks so green/red feedback appears immediately
+  useEffect(() => {
+    if (!isRecording || !questionAyah || !pageData || !liveTranscript.trim()) return;
+    const liveRes = alignRecitation(pageData.page, [questionAyah], liveTranscript.trim(), null, {
+      waqfTolerance: true,
+      tajweedStrict: tajweedStrictPass,
+    });
+    setExamResult(liveRes);
+  }, [isRecording, liveTranscript, pageData, questionAyah, tajweedStrictPass]);
+
   const evaluateTranscript = useCallback(
     (text: string) => {
       if (!questionAyah || !pageData || !text.trim()) return;
-      const res = alignRecitation(pageData.page, [questionAyah], text.trim(), null);
+      const res = alignRecitation(pageData.page, [questionAyah], text.trim(), null, {
+        waqfTolerance: true,
+        tajweedStrict: tajweedStrictPass,
+      });
       setExamResult(res);
       setRevealed(true);
-      const passed = res.accuracy >= 85;
+      const passed = res.accuracy >= passThreshold;
       setTotalCount((c) => c + 1);
       if (passed) setPassedCount((c) => c + 1);
       onScoreRecorded(passed);
     },
-    [onScoreRecorded, pageData, questionAyah],
+    [onScoreRecorded, pageData, passThreshold, questionAyah, tajweedStrictPass],
   );
 
   if (!pageData || !questionAyah) {
@@ -133,16 +152,16 @@ export function HafizExamPanel({
           {questionAyah.words.map((w, idx) => {
             const isCue = idx < cueCount;
             const alignment = examResult?.alignments.find((a) => a.expectedWordId === w.id);
-            const showWord = isCue || revealed;
+            const showWord = isCue || revealed || Boolean(alignment);
             const blockW = Math.max(1.8, Math.min(4.2, w.text.replace(/[\u064B-\u065F\u0670]/g, '').length * 0.5));
 
             let toneCls = '';
             if (alignment?.status === 'correct') {
-              toneCls = 'text-[#065f46] dark:text-[#6ee7b7] bg-[#059669]/12 rounded px-1';
+              toneCls = 'text-[#065f46] dark:text-[#6ee7b7] bg-[#059669]/16 rounded px-1';
             } else if (alignment?.status === 'wrong') {
-              toneCls = 'text-[#991b1b] dark:text-[#fca5a5] bg-[#dc2626]/14 underline decoration-[#dc2626] rounded px-1';
+              toneCls = 'text-[#991b1b] dark:text-[#fca5a5] bg-[#dc2626]/18 underline decoration-[#dc2626] rounded px-1';
             } else if (alignment?.status === 'skipped') {
-              toneCls = 'text-[#92400e] dark:text-[#fcd34d] bg-[#d97706]/14 underline decoration-dashed rounded px-1';
+              toneCls = 'text-[#92400e] dark:text-[#fcd34d] bg-[#d97706]/16 underline decoration-dashed rounded px-1';
             } else if (isCue) {
               toneCls = 'text-[#128c5c] dark:text-[#55e6a5]';
             } else if (showWord && tajweedColors) {
@@ -181,8 +200,8 @@ export function HafizExamPanel({
 
         {examResult && (
           <div className="p-4 rounded-xl border border-[#e5e7eb] dark:border-[#2e2e2e] bg-white/90 dark:bg-[#202020] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              {examResult.accuracy >= 85 ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              {examResult.accuracy >= passThreshold ? (
                 <span className="inline-flex items-center gap-1.5 text-[#059669] dark:text-[#34d399]">
                   <Check className="w-4 h-4" /> {t.courseView.passedMessage}
                 </span>
@@ -191,9 +210,12 @@ export function HafizExamPanel({
                   <X className="w-4 h-4" /> {t.courseView.retryMessage}
                 </span>
               )}
+              <span className="text-xs font-normal text-[#6b7280] dark:text-[#9ca3af] tabular-nums">
+                ({t.labels.correct}: {examResult.correctCount} · {t.labels.wrong}: {examResult.wrongCount})
+              </span>
             </div>
             <span className="text-lg font-bold tabular-nums text-[#141414] dark:text-[#f2f2f2]">
-              {examResult.accuracy}%
+              %{examResult.accuracy}
             </span>
           </div>
         )}
@@ -202,13 +224,28 @@ export function HafizExamPanel({
       {/* Controls */}
       <aside className="lg:col-span-4 space-y-4">
         <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-[#ffffff] dark:bg-[#1f1f1f] p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#141414] dark:text-[#f2f2f2]">
               {t.courseView.examTitle}
             </h2>
-            <span className="text-sm font-bold tabular-nums text-[#128c5c] dark:text-[#55e6a5]">
-              {t.courseView.examScore}: {passedCount} / {totalCount}
-            </span>
+            <div className="flex items-center gap-2">
+              {onToggleTajweedStrict && (
+                <button
+                  type="button"
+                  onClick={onToggleTajweedStrict}
+                  className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                    tajweedStrictPass
+                      ? 'border-[#9e3f0f]/45 bg-[#9e3f0f]/12 text-[#9e3f0f] dark:border-[#fca86d]/45 dark:text-[#fca86d]'
+                      : 'border-[#149964]/40 bg-[#55e6a5]/14 text-[#0b6842] dark:text-[#55e6a5]'
+                  }`}
+                >
+                  %{passThreshold}
+                </button>
+              )}
+              <span className="text-sm font-bold tabular-nums text-[#128c5c] dark:text-[#55e6a5]">
+                {t.courseView.examScore}: {passedCount} / {totalCount}
+              </span>
+            </div>
           </div>
           <p className="text-xs text-[#6b7280] dark:text-[#9ca3af] leading-relaxed">
             {t.courseView.examSubtitle}

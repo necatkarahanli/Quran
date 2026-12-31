@@ -114,6 +114,7 @@ export function MadinaHtmlRenderer({
   );
   const [failed, setFailed] = useState(false);
   const [pageScale, setPageScale] = useState<number>(1);
+  const [natSize, setNatSize] = useState<{ w: number; h: number } | null>(null);
 
   // Load bundled offline Madina 1405H engine once
   useEffect(() => {
@@ -144,16 +145,19 @@ export function MadinaHtmlRenderer({
     const recalc = () => {
       const availW = container.clientWidth;
       const availH = container.clientHeight;
-      const natW = host.scrollWidth || host.offsetWidth;
-      const natH = host.scrollHeight || host.offsetHeight;
+      const rect = host.getBoundingClientRect();
+      const natW = Math.max(host.offsetWidth, host.scrollWidth, pageScale > 0 ? Math.round(rect.width / pageScale) : 0);
+      const natH = Math.max(host.offsetHeight, host.scrollHeight, pageScale > 0 ? Math.round(rect.height / pageScale) : 0);
       if (availW <= 0 || natW <= 0 || natH <= 0) return;
 
-      const scaleX = Math.max(0.25, (availW - 6) / natW);
+      setNatSize((prev) => (prev && prev.w === natW && prev.h === natH ? prev : { w: natW, h: natH }));
+
+      const scaleX = Math.max(0.25, (availW - 2) / natW);
       if (fitToContainer && availH > 40) {
-        const scaleY = Math.max(0.25, (availH - 6) / natH);
-        setPageScale(Math.max(0.25, Math.min(1.9, Math.min(scaleX, scaleY))));
+        const scaleY = Math.max(0.25, (availH - 2) / natH);
+        setPageScale(Math.max(0.25, Math.min(2.1, Math.min(scaleX, scaleY))));
       } else {
-        setPageScale(Math.max(0.25, Math.min(1.9, scaleX)));
+        setPageScale(Math.max(0.25, Math.min(2.1, scaleX)));
       }
     };
 
@@ -192,7 +196,7 @@ export function MadinaHtmlRenderer({
       ro.disconnect();
       mo.disconnect();
     };
-  }, [fitToContainer, page, ready]);
+  }, [fitToContainer, page, pageScale, ready]);
 
   // Fast lookups for alignment, QuranWord metadata, and historical mistakes
   const alignmentByWordId = useMemo(() => {
@@ -412,10 +416,17 @@ export function MadinaHtmlRenderer({
 
   if (failed) return null;
 
+  const wrapperStyle: React.CSSProperties = natSize
+    ? {
+        width: `${Math.round(natSize.w * pageScale)}px`,
+        height: `${Math.round(natSize.h * pageScale)}px`,
+      }
+    : {};
+
   return (
     <div
       ref={containerRef}
-      dir="rtl"
+      dir="ltr"
       className={`w-full flex items-center justify-center overflow-hidden select-text ${
         fitToContainer ? 'h-full min-h-0 flex-1' : 'py-1'
       }`}
@@ -426,36 +437,43 @@ export function MadinaHtmlRenderer({
         </div>
       ) : (
         <div
-          className="inline-flex items-center justify-center"
-          style={
-            {
-              color: isDark ? '#f2f2f2' : '#111111',
-              '--qmh-background': 'transparent',
-              '--qmh-header': isDark ? '#f2f2f2' : '#111111',
-              '--qmh-highlight': isDark ? 'rgba(85,230,165,0.2)' : 'rgba(255,243,176,0.9)',
-              '--qmh-error': isDark ? 'rgba(239,68,68,0.28)' : 'rgba(245,198,203,0.9)',
-              '--qmh-highlight-text': isDark ? '#f2f2f2' : '#111111',
-              '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
-              fontSize: `${BASE_QMH_FONT}px`,
-              transform: `scale(${pageScale})`,
-              transformOrigin: 'center center',
-            } as React.CSSProperties
-          }
+          dir="ltr"
+          className="relative flex items-center justify-center shrink-0 overflow-hidden"
+          style={wrapperStyle}
         >
-          {/* @ts-expect-error Custom element registered by bundled quran-madina-html */}
-          <quran-madina-html
-            ref={tagRef}
-            key={`qmh-p-${page}`}
-            page={String(page)}
-            headless="true"
-            actions="none"
-            style={{
-              display: 'inline-flex',
-              fontSize: `${BASE_QMH_FONT}px`,
-              backgroundColor: 'transparent',
-              color: isDark ? '#f2f2f2' : '#111111',
-            }}
-          />
+          <div
+            dir="rtl"
+            className="inline-flex items-center justify-center shrink-0"
+            style={
+              {
+                color: isDark ? '#f2f2f2' : '#111111',
+                '--qmh-background': 'transparent',
+                '--qmh-header': isDark ? '#f2f2f2' : '#111111',
+                '--qmh-highlight': isDark ? 'rgba(85,230,165,0.2)' : 'rgba(255,243,176,0.9)',
+                '--qmh-error': isDark ? 'rgba(239,68,68,0.28)' : 'rgba(245,198,203,0.9)',
+                '--qmh-highlight-text': isDark ? '#f2f2f2' : '#111111',
+                '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
+                fontSize: `${BASE_QMH_FONT}px`,
+                transform: `scale(${pageScale})`,
+                transformOrigin: 'center center',
+              } as React.CSSProperties
+            }
+          >
+            {/* @ts-expect-error Custom element registered by bundled quran-madina-html */}
+            <quran-madina-html
+              ref={tagRef}
+              key={`qmh-p-${page}`}
+              page={String(page)}
+              headless="true"
+              actions="none"
+              style={{
+                display: 'inline-flex',
+                fontSize: `${BASE_QMH_FONT}px`,
+                backgroundColor: 'transparent',
+                color: isDark ? '#f2f2f2' : '#111111',
+              }}
+            />
+          </div>
         </div>
       )}
     </div>

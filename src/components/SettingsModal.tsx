@@ -792,6 +792,41 @@ export function SettingsModal({
               </GroupSection>
 
               <GroupSection
+                title={pick('Doğruluk Eşiği / Hassasiyet', 'توغرۇلۇق سەۋىيىسى', 'دقة التقييم / الحساسية', 'Accuracy Threshold')}
+                note={pick(
+                  'Standart modda %50 ve üzeri doğru kabul edilir. Tecvitli mod açıldığında %80 doğruluk sağlanmadan ayet geçilmez.',
+                  'ئۆلچەملىك ھالەتتە %50 دىن يۇقىرى بولسا ئۆتىدۇ. تەجۋىدلىك ھالەتتە %80 تەلەپ قىلىنىدۇ.',
+                  'في الوضع القياسي يُقبل 50% فأكثر. في وضع التجويد الصارم يُشترط 80% للانتقال.',
+                  'Standard mode passes at 50%+ phonetic match. Strict Tajweed mode requires 80%+ accuracy.',
+                )}
+              >
+                <SettingsRow
+                  icon={<CheckCircle2 className="w-5 h-5" />}
+                  label={pick('Standart Okuma (%50)', 'ئۆلچەملىك ئوقۇش (%50)', 'قراءة قياسية (50%)', 'Standard Mode (50%)')}
+                  rightSlot={
+                    !settings.tajweedStrictPass ? (
+                      <Check className="w-5 h-5 text-[#149964] dark:text-[#55e6a5]" />
+                    ) : null
+                  }
+                  onClick={() =>
+                    onUpdateSettings({ tajweedStrictPass: false, imitationPassScore: 50 })
+                  }
+                />
+                <SettingsRow
+                  icon={<Mic className="w-5 h-5" />}
+                  label={pick('Tecvitli Okuma (%80 Katı)', 'تەجۋىدلىك ئوقۇش (%80)', 'قراءة مجودة صارمة (80%)', 'Strict Tajweed (80%)')}
+                  rightSlot={
+                    settings.tajweedStrictPass ? (
+                      <Check className="w-5 h-5 text-[#149964] dark:text-[#55e6a5]" />
+                    ) : null
+                  }
+                  onClick={() =>
+                    onUpdateSettings({ tajweedStrictPass: true, imitationPassScore: 80 })
+                  }
+                />
+              </GroupSection>
+
+              <GroupSection
                 title={pick("Kur'an Yazı Fontu", 'قۇرئان خەت نۇسخىسى', 'خط المصحف', 'Quran Font')}
               >
                 <div className="p-3.5 space-y-2.5">

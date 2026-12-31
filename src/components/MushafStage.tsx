@@ -711,10 +711,10 @@ export function MushafStage({
       }}
       className={`relative mushaf-sheet flex flex-col touch-pan-y ${
         immersionMode
-          ? `w-full h-full flex-1 min-h-0 justify-center overflow-hidden rounded-none sm:rounded-[16px] border-0 sm:border sm:border-[#e5e7eb] dark:sm:border-[#262626] px-1 sm:px-4 ${
+          ? `w-full h-full flex-1 min-h-0 justify-center overflow-hidden rounded-none sm:rounded-[16px] border-0 sm:border sm:border-[#e5e7eb] dark:sm:border-[#262626] px-0.5 sm:px-2 ${
               showTajweedMarginKey && viewMode !== 'pakistani-html'
-                ? 'pt-3.5 pb-0.5 lg:pt-1'
-                : 'py-1'
+                ? 'pt-3 pb-0 lg:pt-0.5'
+                : 'py-0'
             }`
           : 'mushaf-frame rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] px-3 sm:px-5 lg:px-6 pt-3 pb-4'
       }`}
@@ -1425,39 +1425,6 @@ export function MushafStage({
                 </div>
               );
             })}
-          </div>
-        )}
-
-        {/* Mutashabihat (Similar Verses) cross-reference hints when present on this page */}
-        {pageMutashabihat.length > 0 && (
-          <div className="mt-6 pt-4 border-t border-[#e5e7eb] dark:border-[#2e2e2e] space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7a6128] dark:text-[#d6b66f]">
-              <BookOpenCheck className="w-3.5 h-3.5" />
-              <span>{t.labels.mutashabihatTitle}</span>
-            </div>
-            <div className="space-y-1.5">
-              {pageMutashabihat.map(({ ayah, hint }) => {
-                const note =
-                  language === 'ug'
-                    ? hint.noteUg
-                    : language === 'ar'
-                      ? hint.noteAr
-                      : language === 'en'
-                        ? hint.noteEn
-                        : hint.noteTr;
-                return (
-                  <div
-                    key={`mut-${ayah.number}`}
-                    className="text-xs text-[#6b7280] dark:text-[#a1a1aa] leading-relaxed"
-                  >
-                    <span className="font-semibold tabular-nums text-[#141414] dark:text-[#f2f2f2] me-1.5">
-                      {ayah.surahNumber}:{ayah.numberInSurah}
-                    </span>
-                    {note}
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
       </div>

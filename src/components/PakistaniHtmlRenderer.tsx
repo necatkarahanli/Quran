@@ -353,11 +353,11 @@ export function PakistaniHtmlRenderer({
       const availH = container.clientHeight;
       if (availW <= 0) return;
 
-      const scaleX = Math.max(0.28, (availW - 8) / LEAF_WIDTH);
-      let nextScale = Math.max(0.28, Math.min(1.6, scaleX));
+      const scaleX = Math.max(0.28, (availW - 2) / LEAF_WIDTH);
+      let nextScale = Math.max(0.28, Math.min(1.9, scaleX));
       if (immersionMode && availH > 60) {
-        const scaleY = Math.max(0.28, (availH - 8) / LEAF_HEIGHT);
-        nextScale = Math.max(0.28, Math.min(1.9, Math.min(scaleX, scaleY)));
+        const scaleY = Math.max(0.28, (availH - 2) / LEAF_HEIGHT);
+        nextScale = Math.max(0.28, Math.min(2.1, Math.min(scaleX, scaleY)));
       }
       setPageScale(nextScale);
       setScaledHeight(Math.round(LEAF_HEIGHT * nextScale));
@@ -555,14 +555,15 @@ export function PakistaniHtmlRenderer({
   return (
     <div
       ref={containerRef}
-      dir="rtl"
+      dir="ltr"
       className={`w-full flex items-center justify-center overflow-hidden select-text ${
         immersionMode ? 'h-full min-h-0 flex-1' : 'py-1'
       }`}
       style={!immersionMode ? { minHeight: `${scaledHeight}px` } : undefined}
     >
       <div
-        className="relative flex items-center justify-center shrink-0"
+        dir="ltr"
+        className="relative flex items-center justify-center shrink-0 overflow-hidden"
         style={{
           width: `${scaledWrapperWidth}px`,
           height: `${scaledWrapperHeight}px`,
@@ -573,6 +574,7 @@ export function PakistaniHtmlRenderer({
             strictly uniform 430×682 frame across ALL 610 Pakistani 15-line pages! */}
         <div
           ref={leafRef}
+          dir="rtl"
           className="relative flex flex-col justify-between bg-white dark:bg-[#1b1b1b] border border-[#111111]/14 dark:border-white/14 rounded-[4px] box-border overflow-hidden shrink-0"
           style={{
             width: `${LEAF_WIDTH}px`,

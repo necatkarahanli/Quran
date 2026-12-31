@@ -109,7 +109,7 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length];
 }
 
-function wordSimilarity(normA: string, normB: string): number {
+export function wordSimilarity(normA: string, normB: string): number {
   if (!normA && !normB) return 1;
   if (!normA || !normB) return 0;
   if (normA === normB) return 1;
@@ -129,6 +129,21 @@ function wordSimilarity(normA: string, normB: string): number {
 export interface AlignOptions {
   strictHifz?: boolean;
   waqfTolerance?: boolean;
+  tajweedStrict?: boolean; // true = 80% strict letter matching, false = 50% forgiving phonetic matching
+  startFromWordId?: string | null;
+}
+
+// Phonetic skeleton maps acoustically close Arabic letters (e.g. from ASR drift) for standard 50% mode
+function toPhoneticSkeleton(norm: string): string {
+  return norm
+    .replace(/[تط]/g, 'ت')
+    .replace(/[دض]/g, 'د')
+    .replace(/[ذزظ]/g, 'ز')
+    .replace(/[سصث]/g, 'س')
+    .replace(/[هح]/g, 'ه')
+    .replace(/[قك]/g, 'ك')
+    .replace(/[غخ]/g, 'خ')
+    .replace(/[عاء]/g, 'ا');
 }
 
 export type MismatchHintType = 'madd' | 'qalqalah' | 'ghunnah' | 'letter-swap' | 'omission';
@@ -170,19 +185,25 @@ function isExactOrAcceptedMatch(
     return false;
   }
 
+  // Tajweed strict mode (>=80% similarity required, zero phonetic group collapse)
+  if (options?.tajweedStrict) {
+    return wordSimilarity(expectedNorm, spokenNorm) >= 0.8;
+  }
+
   // Accept dagger-alef / orthographic long-vowel difference if consonant skeleton matches cleanly
   const eNoA = expectedNorm.replace(/ا/g, '');
   const sNoA = spokenNorm.replace(/ا/g, '');
   if (eNoA.length >= 2 && eNoA === sNoA && Math.abs(expectedNorm.length - spokenNorm.length) <= 1) {
     return true;
   }
-  // Accept minor orthographic ASR drift on medium/long Arabic words when letters strongly match
-  if (expectedNorm.length >= 5 && wordSimilarity(expectedNorm, spokenNorm) >= 0.8) {
+  // Standard forgiving mode (>=50% letter similarity + phonetic skeleton match for real-world mic ASR)
+  const directSim = wordSimilarity(expectedNorm, spokenNorm);
+  if (directSim >= 0.55 && (expectedNorm.length <= 3 ? directSim >= 0.65 : true)) {
     return true;
   }
-  if (expectedNorm.length >= 4 && wordSimilarity(expectedNorm, spokenNorm) >= 0.78) {
-    // Only allow if first consonant matches cleanly to prevent false positives on distinct words
-    if (expectedNorm[0] === spokenNorm[0]) return true;
+  const phonSim = wordSimilarity(toPhoneticSkeleton(expectedNorm), toPhoneticSkeleton(spokenNorm));
+  if (phonSim >= 0.66 && (expectedNorm.length >= 3 || toPhoneticSkeleton(expectedNorm)[0] === toPhoneticSkeleton(spokenNorm)[0])) {
+    return true;
   }
   return false;
 }
@@ -479,10 +500,14 @@ export function alignLivePrefix(
   const expNorms = expectedWords.map((w) => normalizeArabicWord(w.text));
   const spkNorms = spokenTokens.map((t) => normalizeArabicWord(t));
 
-  // If user just started reciting (cursor === 0, full-page mode) and clearly began from a later ayah
-  // (matching 2 consecutive opening words of that ayah), anchor live tracking cleanly at that ayah!
+  // Anchor live tracking cleanly at the user-selected starting word/ayah when provided!
   let startOffset = 0;
-  if (
+  if (options?.startFromWordId) {
+    const forcedIdx = expectedWords.findIndex((w) => w.id === options.startFromWordId);
+    if (forcedIdx >= 0) {
+      startOffset = forcedIdx;
+    }
+  } else if (
     ayahFilter === null &&
     prevLockedCursor === 0 &&
     spkNorms.length >= 2 &&
