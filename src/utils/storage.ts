@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS: FeedbackSettings = {
   ayahRepeatCount: 1,
   imitationPassScore: 50,
   imitationAutoAdvance: true,
+  madinaLayout: '1405H',
+  autoAdvancePage: true,
   quranFont: 'scheherazade',
   quranFontSize: 30,
 };
@@ -195,6 +197,14 @@ export function loadUserState(): UserState {
         typeof parsed.settings?.imitationAutoAdvance === 'boolean'
           ? parsed.settings.imitationAutoAdvance
           : DEFAULT_SETTINGS.imitationAutoAdvance,
+      madinaLayout:
+        parsed.settings?.madinaLayout === '1441H' || parsed.settings?.madinaLayout === '1405H'
+          ? parsed.settings.madinaLayout
+          : DEFAULT_SETTINGS.madinaLayout,
+      autoAdvancePage:
+        typeof parsed.settings?.autoAdvancePage === 'boolean'
+          ? parsed.settings.autoAdvancePage
+          : DEFAULT_SETTINGS.autoAdvancePage,
       quranFont: ((): QuranFontId => {
         const f = parsed.settings?.quranFont;
         if (f === 'amiri-quran' || f === 'scheherazade' || f === 'amiri' || f === 'noto-naskh') {

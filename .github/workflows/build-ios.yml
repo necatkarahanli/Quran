@@ -7,9 +7,13 @@ on:
       - main
       - master
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
 
     steps:
@@ -36,6 +40,9 @@ jobs:
             npx cap add ios
           fi
 
+      - name: Sync dist/ bundle into Capacitor iOS
+        run: npx cap sync ios
+
       - name: Apply Quranim app icon & microphone permissions to iOS project
         run: |
           python3 - <<'PY'
@@ -57,9 +64,6 @@ jobs:
           if icon_src.exists() and icon_dst_dir.exists():
               shutil.copyfile(icon_src, icon_dst_dir / "AppIcon-512@2x.png")
           PY
-
-      - name: Sync dist/ bundle into Capacitor iOS
-        run: npx cap sync ios
 
       - name: Build unsigned iOS app & package .ipa (for AltStore/Sideloadly/Xcode signing)
         working-directory: ios/App

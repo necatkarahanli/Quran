@@ -58,7 +58,10 @@ quran-madina-html-line {
   text-align: right;
   white-space: nowrap;
   transform-origin: top right;
-  margin-right: 5px;
+  margin-right: 0;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 /* Inline (single-line) renders have no header and no copy button (removed - the per-aya click
    popup covers them too), so quote marks are their only visual cue that this is a quoted excerpt.

@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   BookOpen,
   ChevronLeft,
   ChevronsLeft,
+  CornerDownLeft,
   EyeOff,
   Layers,
   Loader2,
@@ -24,6 +26,11 @@ import { TopBar } from './components/TopBar';
 import { MushafStage } from './components/MushafStage';
 import { JuzBrowser } from './components/JuzBrowser';
 import { SurahBrowser } from './components/SurahBrowser';
+import { HizbBrowser } from './components/HizbBrowser';
+import { BookmarksBrowser } from './components/BookmarksBrowser';
+import { MushafAnalyzerSheet, type MadinaLineMetric } from './components/MushafAnalyzerSheet';
+import type { ActiveTajweedRule } from './utils/tajweed';
+import type { MadinaLayoutId } from './types';
 import { ProgressView } from './components/ProgressView';
 import { TodayView } from './components/TodayView';
 import { MistakesView } from './components/MistakesView';
@@ -131,7 +138,11 @@ export default function App() {
   const [userState, setUserState] = useState<UserState>(() => loadUserState());
   const [activeSection, setActiveSection] = useState<AppSection>('today');
   const [returnSection, setReturnSection] = useState<AppSection>('today');
-  const [indexSubTab, setIndexSubTab] = useState<'juz' | 'surahs'>('juz');
+  const [indexSubTab, setIndexSubTab] = useState<'juz' | 'surahs' | 'hizb' | 'bookmarks'>('juz');
+  const [pageJumpInput, setPageJumpInput] = useState<string>('');
+  const [focusedTajweedRule, setFocusedTajweedRule] = useState<ActiveTajweedRule | null>(null);
+  const [analyzerOpen, setAnalyzerOpen] = useState<boolean>(false);
+  const [madinaLineMetrics, setMadinaLineMetrics] = useState<MadinaLineMetric[]>([]);
   const [currentPage, setCurrentPage] = useState<number>(() => loadUserState().lastPage);
   const [indopakPage, setIndopakPage] = useState<number>(() =>
     Math.max(1, Math.min(610, loadUserState().lastPage)),
@@ -541,17 +552,36 @@ export default function App() {
     }));
   }, []);
 
-  const handleToggleBookmark = useCallback(() => {
+  const handleToggleBookmarkForPage = useCallback((pageNum: number) => {
     setUserState((prev) => {
-      const exists = prev.bookmarks.includes(currentPage);
+      const exists = prev.bookmarks.includes(pageNum);
       return {
         ...prev,
         bookmarks: exists
-          ? prev.bookmarks.filter((p) => p !== currentPage)
-          : [...prev.bookmarks, currentPage],
+          ? prev.bookmarks.filter((p) => p !== pageNum)
+          : [...prev.bookmarks, pageNum],
       };
     });
-  }, [currentPage]);
+  }, []);
+
+  const handleToggleBookmark = useCallback(() => {
+    handleToggleBookmarkForPage(currentPage);
+  }, [currentPage, handleToggleBookmarkForPage]);
+
+  const handleChangeMadinaLayout = useCallback((layout: MadinaLayoutId) => {
+    setUserState((prev) => {
+      const next: UserState = {
+        ...prev,
+        settings: { ...prev.settings, madinaLayout: layout },
+      };
+      saveUserState(next);
+      return next;
+    });
+    // quran-madina-html reads data-layout once on custom element registration
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 120);
+  }, []);
 
   const handleStartMemorizeFromHeader = useCallback(() => {
     setActiveSection('mushaf');
@@ -1629,6 +1659,8 @@ export default function App() {
   const skipPopCountRef = useRef<number>(0);
   const backHandlersRef = useRef({
     splashPreviewOpen: false,
+    analyzerOpen: false,
+    focusedRule: false,
     pageMistakesOpen: false,
     ayahMenuOpen: false,
     searchOpen: false,
@@ -1642,6 +1674,8 @@ export default function App() {
   useEffect(() => {
     backHandlersRef.current = {
       splashPreviewOpen: showSplash && splashPreview,
+      analyzerOpen,
+      focusedRule: Boolean(focusedTajweedRule),
       pageMistakesOpen,
       ayahMenuOpen: Boolean(ayahMenuTarget),
       searchOpen,
@@ -1653,7 +1687,9 @@ export default function App() {
     };
   }, [
     activeSection,
+    analyzerOpen,
     ayahMenuTarget,
+    focusedTajweedRule,
     handleExitMushaf,
     layoutSheetOpen,
     pageMistakesOpen,
@@ -1674,6 +1710,14 @@ export default function App() {
       if (cur.splashPreviewOpen) {
         setShowSplash(false);
         setSplashPreview(false);
+        return true;
+      }
+      if (cur.analyzerOpen) {
+        setAnalyzerOpen(false);
+        return true;
+      }
+      if (cur.focusedRule) {
+        setFocusedTajweedRule(null);
         return true;
       }
       if (cur.pageMistakesOpen) {
@@ -1743,6 +1787,23 @@ export default function App() {
     viewMode === 'indopak-clean';
   const activeDisplayPage = isIndoPakView ? indopakPage : currentPage;
   const activeMaxPage = isIndoPakView ? 610 : 604;
+
+  // Live glowing word-by-word cursor (inspired by Quran-Tajweed-Web)
+  const activeVoiceWordId = useMemo<string | null>(() => {
+    if (result && result.alignments.length > 0 && isRecording) {
+      for (let i = result.alignments.length - 1; i >= 0; i--) {
+        const al = result.alignments[i];
+        if (al.expectedWordId && (al.status === 'correct' || al.status === 'wrong')) {
+          return al.expectedWordId;
+        }
+      }
+    }
+    if (playingAyahNumber !== null && recitationPageData) {
+      const ayah = recitationPageData.ayahs.find((a) => a.number === playingAyahNumber);
+      if (ayah?.words[0]) return ayah.words[0].id;
+    }
+    return null;
+  }, [isRecording, playingAyahNumber, recitationPageData, result]);
 
   const handleMushafStepPage = useCallback(
     (delta: number) => {
@@ -1822,10 +1883,39 @@ export default function App() {
         />
       )}
 
-      {/* Pure Mushaf top header: centered page/layout pill + clear one-step Back button in top-right */}
+      {/* Pure Mushaf top header: analyzer button + centered page/edition pill + Back button */}
       {isMushafFullScreen && (
         <header dir="ltr" className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3">
           <div className="relative mx-auto flex h-[34px] max-w-[780px] items-center justify-center">
+            {viewMode === 'medina' && (
+              <button
+                type="button"
+                onClick={() => setAnalyzerOpen(true)}
+                aria-label={
+                  language === 'ug'
+                    ? 'مەدىنە مۇسھەپ تەھلىلى'
+                    : language === 'ar'
+                      ? 'تحليل المصحف'
+                      : language === 'en'
+                        ? 'Mushaf Analyzer'
+                        : 'Mushaf Analizi'
+                }
+                title={
+                  language === 'ug'
+                    ? 'مەدىنە مۇسھەپ تەھلىلى'
+                    : language === 'ar'
+                      ? 'تحليل المصحف'
+                      : language === 'en'
+                        ? 'Mushaf Analyzer'
+                        : 'Mushaf Analizi'
+                }
+                className="absolute left-0 top-1/2 -translate-y-1/2 h-8 px-2 rounded-full inline-flex items-center gap-1 bg-black/[0.05] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[#1f2937] dark:text-[#f4f4f5] text-[10px] font-semibold tabular-nums transition-colors cursor-pointer"
+              >
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{settings.madinaLayout || '1405H'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setLayoutSheetOpen(true)}
@@ -1955,6 +2045,11 @@ export default function App() {
             immersionMode
             indopakPage={indopakPage}
             indopak15Data={isPakistaniHtmlView ? indopak15Page : null}
+            madinaLayout={settings.madinaLayout || '1405H'}
+            focusedTajweedRule={focusedTajweedRule}
+            onSelectTajweedRule={setFocusedTajweedRule}
+            activeWordId={activeVoiceWordId}
+            onLineMetricsChange={setMadinaLineMetrics}
             onPrevPage={() => handleMushafStepPage(-1)}
             onNextPage={() => handleMushafStepPage(1)}
             canGoPrev={activeDisplayPage > 1}
@@ -2006,34 +2101,97 @@ export default function App() {
 
         {activeSection === 'index' && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between gap-4 border-b border-[#e5e7eb] dark:border-[#2a2a2a] pb-4">
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#eceef0] dark:bg-[#232323]">
-                <button
-                  type="button"
-                  onClick={() => setIndexSubTab('juz')}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                    indexSubTab === 'juz'
-                      ? 'bg-white dark:bg-[#323232] text-[#111111] dark:text-[#f5f5f5] shadow-xs'
-                      : 'text-[#6b7280] dark:text-[#a1a1aa]'
-                  }`}
-                >
-                  {t.juzView.tabJuz}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIndexSubTab('surahs')}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                    indexSubTab === 'surahs'
-                      ? 'bg-white dark:bg-[#323232] text-[#111111] dark:text-[#f5f5f5] shadow-xs'
-                      : 'text-[#6b7280] dark:text-[#a1a1aa]'
-                  }`}
-                >
-                  {t.juzView.tabSurahs}
-                </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e7eb] dark:border-[#2a2a2a] pb-4">
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#eceef0] dark:bg-[#232323]">
+                {([
+                  { id: 'juz' as const, label: t.juzView.tabJuz },
+                  { id: 'surahs' as const, label: t.juzView.tabSurahs },
+                  {
+                    id: 'hizb' as const,
+                    label:
+                      language === 'ug'
+                        ? 'ھىزب / چارەك'
+                        : language === 'ar'
+                          ? 'الأحزاب والأرباع'
+                          : language === 'en'
+                            ? 'Hizb / Rub’'
+                            : 'Hizb / Rub’',
+                  },
+                  {
+                    id: 'bookmarks' as const,
+                    label:
+                      language === 'ug'
+                        ? `بەلگىلەر (${userState.bookmarks.length})`
+                        : language === 'ar'
+                          ? `الإشارات (${userState.bookmarks.length})`
+                          : language === 'en'
+                            ? `Bookmarks (${userState.bookmarks.length})`
+                            : `Yer İmleri (${userState.bookmarks.length})`,
+                  },
+                ]).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setIndexSubTab(tab.id)}
+                    className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                      indexSubTab === tab.id
+                        ? 'bg-white dark:bg-[#323232] text-[#111111] dark:text-[#f5f5f5] shadow-xs'
+                        : 'text-[#6b7280] dark:text-[#a1a1aa] hover:text-[#141414] dark:hover:text-[#f2f2f2]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
+
+              {/* Direct Page Jump (1..604) inspired by aymendn/quran-app */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const num = parseInt(pageJumpInput.trim(), 10);
+                  if (Number.isFinite(num) && num >= 1 && num <= 604) {
+                    setPageJumpInput('');
+                    handleGoToPage(num);
+                  }
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={604}
+                  value={pageJumpInput}
+                  onChange={(e) => setPageJumpInput(e.target.value)}
+                  placeholder={
+                    language === 'ug'
+                      ? 'بەت (1–604)'
+                      : language === 'ar'
+                        ? 'صفحة (1–604)'
+                        : language === 'en'
+                          ? 'Page (1–604)'
+                          : 'Sayfa (1–604)'
+                  }
+                  className="w-32 h-9 px-3 rounded-lg border border-[#e0e2e5] dark:border-[#363636] bg-white dark:bg-[#1f1f1f] text-xs sm:text-sm tabular-nums text-[#141414] dark:text-[#f2f2f2] placeholder:text-[#9ca3af] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#26c485]"
+                />
+                <button
+                  type="submit"
+                  className="h-9 px-3 rounded-lg bg-[#0e623f] dark:bg-[#55e6a5] text-white dark:text-[#0b2319] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <CornerDownLeft className="w-3.5 h-3.5" />
+                  <span>
+                    {language === 'ug'
+                      ? 'ئۆتۈش'
+                      : language === 'ar'
+                        ? 'انتقال'
+                        : language === 'en'
+                          ? 'Go'
+                          : 'Git'}
+                  </span>
+                </button>
+              </form>
             </div>
 
-            {indexSubTab === 'juz' ? (
+            {indexSubTab === 'juz' && (
               <JuzBrowser
                 t={t}
                 language={language}
@@ -2043,11 +2201,28 @@ export default function App() {
                 pageProgress={userState.pageProgress}
                 onOpenPage={handleGoToPage}
               />
-            ) : (
+            )}
+            {indexSubTab === 'surahs' && (
               <SurahBrowser
                 t={t}
                 language={language}
                 onOpenPage={handleGoToPage}
+              />
+            )}
+            {indexSubTab === 'hizb' && (
+              <HizbBrowser
+                language={language}
+                pageProgress={userState.pageProgress}
+                onOpenPage={handleGoToPage}
+              />
+            )}
+            {indexSubTab === 'bookmarks' && (
+              <BookmarksBrowser
+                language={language}
+                bookmarks={userState.bookmarks}
+                lastPage={userState.lastPage}
+                onOpenPage={handleGoToPage}
+                onToggleBookmark={handleToggleBookmarkForPage}
               />
             )}
           </div>
@@ -2309,6 +2484,9 @@ export default function App() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
+        madinaLayout={settings.madinaLayout || '1405H'}
+        onChangeMadinaLayout={handleChangeMadinaLayout}
+        onOpenAnalyzer={() => setAnalyzerOpen(true)}
       />
 
       <SettingsModal
@@ -2417,6 +2595,21 @@ export default function App() {
         onStartFromAyah={handleStartFromAyah}
         onToggleMistakeResolved={handleToggleMistakeResolved}
       />
+
+      {recitationPageData && (
+        <MushafAnalyzerSheet
+          open={analyzerOpen}
+          onClose={() => setAnalyzerOpen(false)}
+          language={language}
+          isDark={theme === 'dark'}
+          pageData={recitationPageData}
+          madinaLayout={settings.madinaLayout || '1405H'}
+          onChangeMadinaLayout={handleChangeMadinaLayout}
+          lineMetrics={madinaLineMetrics}
+          focusedTajweedRule={focusedTajweedRule}
+          onSelectTajweedRule={setFocusedTajweedRule}
+        />
+      )}
 
       {showSplash && (
         <OpeningBookSplash

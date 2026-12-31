@@ -16,16 +16,25 @@ import {
 import { getSurahLocalizedName, toArabicDigits } from '../data/quranIndex';
 import { MUTASHABIHAT_MAP } from '../data/mutashabihat';
 import { getFirstLetterHint } from '../utils/arabicAlign';
-import { getTajweedClassName, getWordTajweedRule } from '../utils/tajweed';
+import {
+  TAJWEED_RULES_ORDER,
+  getTajweedClassName,
+  getTajweedHexColor,
+  getTajweedRuleMeta,
+  getWordTajweedRule,
+  type ActiveTajweedRule,
+} from '../utils/tajweed';
 import { MadinaHtmlRenderer } from './MadinaHtmlRenderer';
 import { IndoPakPageRenderer } from './IndoPakPageRenderer';
 import { PakistaniHtmlRenderer } from './PakistaniHtmlRenderer';
+import type { MadinaLineMetric } from './MushafAnalyzerSheet';
 import type { AyahLongPressTarget } from './AyahLongPressSheet';
 import type { IndoPak15PageData } from '../services/indopakLayoutApi';
 import type {
   AlignmentStatus,
   HideMode,
   Language,
+  MadinaLayoutId,
   PracticeMode,
   QuranAyah,
   QuranPageData,
@@ -73,6 +82,11 @@ interface MushafStageProps {
   canGoNext?: boolean;
   indopakPage?: number;
   indopak15Data?: IndoPak15PageData | null;
+  madinaLayout?: MadinaLayoutId;
+  focusedTajweedRule?: ActiveTajweedRule | null;
+  onSelectTajweedRule?: (rule: ActiveTajweedRule | null) => void;
+  activeWordId?: string | null;
+  onLineMetricsChange?: (metrics: MadinaLineMetric[]) => void;
   onOpenAyahMenu?: (target: AyahLongPressTarget) => void;
 }
 
@@ -222,6 +236,11 @@ export function MushafStage({
   canGoNext = true,
   indopakPage,
   indopak15Data,
+  madinaLayout = '1405H',
+  focusedTajweedRule = null,
+  onSelectTajweedRule,
+  activeWordId = null,
+  onLineMetricsChange,
   onOpenAyahMenu,
 }: MushafStageProps) {
   // Per-verse on-demand translation state ("Tercüme istenilince çıksın")
@@ -752,61 +771,113 @@ export function MushafStage({
           </div>
         </div>
       )}
-      {/* Full-screen Tajweed color key tucked strictly into the Mushaf's empty margin spaces */}
+      {/* Full-screen interactive 7-rule Tajweed color legend (inspired by Quran-Tajweed-Web) */}
       {immersionMode && showTajweedMarginKey && (
         <>
-          {/* Mobile / Tablet: whisper-thin micro row inside the empty top margin edge (pakistani-html renders it inside its own leaf footer) */}
           {viewMode !== 'pakistani-html' && (
-            <div
-              aria-hidden="true"
-              className="lg:hidden pointer-events-none select-none absolute top-0.5 inset-x-2 z-10 flex items-center justify-center gap-2.5 text-[8.5px] leading-none font-medium opacity-85"
-            >
-              <span className="inline-flex items-center gap-1 text-[#0b5a8a] dark:text-[#6bc5f8] whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                {t.labels.qalqalah}
-              </span>
-              <span className="inline-flex items-center gap-1 text-[#0e623f] dark:text-[#5ce0a8] whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                {t.labels.ghunnah}
-              </span>
-              <span className="inline-flex items-center gap-1 text-[#9e3f0f] dark:text-[#fca86d] whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                {t.labels.madd}
-              </span>
-              <span className="inline-flex items-center gap-1 text-[#73807c] dark:text-[#8ea19a] whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                {t.labels.silent}
-              </span>
+            <div className="lg:hidden absolute top-0.5 inset-x-1 z-20 flex items-center justify-center gap-1.5 overflow-x-auto quiet-scroll px-1 py-0.5">
+              {TAJWEED_RULES_ORDER.map((rule) => {
+                const meta = getTajweedRuleMeta(rule);
+                const loc = meta[language];
+                const hex = getTajweedHexColor(rule, isDark);
+                const active = focusedTajweedRule === rule;
+                return (
+                  <button
+                    key={rule}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectTajweedRule?.(active ? null : rule);
+                    }}
+                    title={`${loc.name}: ${loc.desc}`}
+                    className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[8.5px] leading-none font-semibold whitespace-nowrap transition-opacity cursor-pointer shrink-0 ${
+                      focusedTajweedRule && !active ? 'opacity-35' : 'opacity-90'
+                    } ${active ? 'bg-black/10 dark:bg-white/15 ring-1 ring-current' : ''}`}
+                    style={{ color: hex }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+                    <span>{loc.name}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {/* Desktop / Wide screens: subtle vertical marginalia tucked in the empty left & right side margins */}
-          <div
-            aria-hidden="true"
-            className="hidden lg:flex pointer-events-none select-none absolute inset-y-6 left-2 z-10 flex-col justify-center gap-3 text-[9.5px] leading-tight font-medium opacity-80"
-          >
-            <span className="inline-flex items-center gap-1.5 text-[#0b5a8a] dark:text-[#6bc5f8]">
-              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-              <span>{t.labels.qalqalah}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[#0e623f] dark:text-[#5ce0a8]">
-              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-              <span>{t.labels.ghunnah}</span>
-            </span>
+          {/* Desktop / Wide screens: interactive 7-rule vertical marginalia */}
+          <div className="hidden lg:flex absolute inset-y-6 left-2 z-20 flex-col justify-center gap-2.5 text-[9.5px] leading-tight font-semibold">
+            {TAJWEED_RULES_ORDER.slice(0, 4).map((rule) => {
+              const meta = getTajweedRuleMeta(rule);
+              const loc = meta[language];
+              const hex = getTajweedHexColor(rule, isDark);
+              const active = focusedTajweedRule === rule;
+              return (
+                <button
+                  key={rule}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTajweedRule?.(active ? null : rule);
+                  }}
+                  title={`${loc.name}: ${loc.desc}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 transition-opacity cursor-pointer ${
+                    focusedTajweedRule && !active ? 'opacity-30' : 'opacity-85 hover:opacity-100'
+                  } ${active ? 'bg-black/8 dark:bg-white/12 ring-1 ring-current' : ''}`}
+                  style={{ color: hex }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+                  <span>{loc.name}</span>
+                </button>
+              );
+            })}
           </div>
-          <div
-            aria-hidden="true"
-            className="hidden lg:flex pointer-events-none select-none absolute inset-y-6 right-2 z-10 flex-col justify-center items-end gap-3 text-[9.5px] leading-tight font-medium opacity-80"
-          >
-            <span className="inline-flex items-center gap-1.5 text-[#9e3f0f] dark:text-[#fca86d]">
-              <span>{t.labels.madd}</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[#73807c] dark:text-[#8ea19a]">
-              <span>{t.labels.silent}</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-            </span>
+          <div className="hidden lg:flex absolute inset-y-6 right-2 z-20 flex-col justify-center items-end gap-2.5 text-[9.5px] leading-tight font-semibold">
+            {TAJWEED_RULES_ORDER.slice(4).map((rule) => {
+              const meta = getTajweedRuleMeta(rule);
+              const loc = meta[language];
+              const hex = getTajweedHexColor(rule, isDark);
+              const active = focusedTajweedRule === rule;
+              return (
+                <button
+                  key={rule}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTajweedRule?.(active ? null : rule);
+                  }}
+                  title={`${loc.name}: ${loc.desc}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 transition-opacity cursor-pointer ${
+                    focusedTajweedRule && !active ? 'opacity-30' : 'opacity-85 hover:opacity-100'
+                  } ${active ? 'bg-black/8 dark:bg-white/12 ring-1 ring-current' : ''}`}
+                  style={{ color: hex }}
+                >
+                  <span>{loc.name}</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+                </button>
+              );
+            })}
           </div>
+
+          {/* Floating compact tooltip when user taps a Tajweed rule to spotlight */}
+          {focusedTajweedRule && (() => {
+            const meta = getTajweedRuleMeta(focusedTajweedRule);
+            const loc = meta[language];
+            const hex = getTajweedHexColor(focusedTajweedRule, isDark);
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTajweedRule?.(null);
+                }}
+                className="absolute top-6 lg:top-2 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 max-w-[92%] px-3 py-1 rounded-full bg-white/95 dark:bg-[#1e1e1e]/95 border border-black/10 dark:border-white/15 shadow-md text-[11px] backdrop-blur-sm cursor-pointer"
+              >
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: hex }} />
+                <span className="font-bold shrink-0" style={{ color: hex }}>{loc.name}</span>
+                <span className="truncate text-[#3f3f46] dark:text-[#d4d4d8]">{loc.desc}</span>
+                <X className="w-3 h-3 opacity-60 shrink-0" />
+              </button>
+            );
+          })()}
         </>
       )}
 
@@ -1001,8 +1072,10 @@ export function MushafStage({
               page={pageData.page}
               pageData={pageData}
               isDark={isDark}
+              madinaLayout={madinaLayout}
               fitToContainer={immersionMode}
               tajweedColors={tajweedColors}
+              focusedTajweedRule={focusedTajweedRule}
               highlightMistakeHistory={highlightMistakeHistory}
               highlightSimilarPhrases={highlightSimilarPhrases}
               savedMistakes={savedMistakes}
@@ -1012,8 +1085,10 @@ export function MushafStage({
               onRevealWord={onRevealWord}
               result={result}
               selectedWordId={selectedWordId}
+              activeWordId={activeWordId}
               onSelectWord={onSelectWord}
               focusedAyahNumber={focusedAyahNumber}
+              onLineMetricsChange={onLineMetricsChange}
               onReadyFailed={() => setQmhFailed(true)}
             />
 

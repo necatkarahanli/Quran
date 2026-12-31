@@ -21,6 +21,8 @@ export type HideMode = 'none' | 'blur' | 'blocks' | 'lines' | 'first-letter';
 
 export type RecognitionEngine = 'auto' | 'offline';
 
+export type MadinaLayoutId = '1405H' | '1441H';
+
 export type DefaultReciterId =
   | 'ar.alafasy'
   | 'ar.husary'
@@ -191,6 +193,8 @@ export interface FeedbackSettings {
   ayahRepeatCount: number;
   imitationPassScore: number;
   imitationAutoAdvance: boolean;
+  madinaLayout?: MadinaLayoutId;
+  autoAdvancePage?: boolean;
   quranFont: QuranFontId;
   quranFontSize: number;
 }

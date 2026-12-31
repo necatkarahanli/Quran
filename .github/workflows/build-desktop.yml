@@ -7,6 +7,10 @@ on:
       - main
       - master
 
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -24,6 +28,19 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Ensure Windows icon assets exist in build/
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build" | Out-Null
+          if (!(Test-Path "build/icon.ico") -and (Test-Path "public/favicon.ico")) {
+            Copy-Item "public/favicon.ico" "build/icon.ico" -Force
+          }
+          if (!(Test-Path "build/icon.png") -and (Test-Path "public/icons/icon-1024x1024.png")) {
+            Copy-Item "public/icons/icon-1024x1024.png" "build/icon.png" -Force
+          } elseif (!(Test-Path "build/icon.png") -and (Test-Path "public/pwa-512x512.png")) {
+            Copy-Item "public/pwa-512x512.png" "build/icon.png" -Force
+          }
+
       - name: Build offline-first web bundle (all 604 Mushaf pages & fonts)
         run: npm run build
 
@@ -33,7 +50,7 @@ jobs:
       - name: Build Windows installer (.exe) and portable (.exe)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --win --x64 --config electron-builder.json
+        run: npx electron-builder --win --x64 --publish never --config electron-builder.json
 
       - name: Upload Windows packages
         uses: actions/upload-artifact@v4
@@ -44,7 +61,7 @@ jobs:
           retention-days: 30
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
 
     steps:
@@ -59,6 +76,17 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Ensure macOS icon assets exist in build/
+        run: |
+          mkdir -p build/icons
+          if [ ! -f build/icon.png ]; then
+            if [ -f public/icons/icon-1024x1024.png ]; then
+              cp public/icons/icon-1024x1024.png build/icon.png
+            elif [ -f public/pwa-512x512.png ]; then
+              cp public/pwa-512x512.png build/icon.png
+            fi
+          fi
+
       - name: Build offline-first web bundle (all 604 Mushaf pages & fonts)
         run: npm run build
 
@@ -68,7 +96,7 @@ jobs:
       - name: Build macOS packages (.dmg & .zip for Apple Silicon + Intel)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac --arm64 --x64 --config electron-builder.json
+        run: npx electron-builder --mac --arm64 --x64 --publish never --config electron-builder.json
 
       - name: Upload macOS packages
         uses: actions/upload-artifact@v4
@@ -95,6 +123,16 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Ensure Linux icon assets exist in build/icons/
+        run: |
+          mkdir -p build/icons
+          [ -f build/icons/128x128.png ] || ([ -f public/icons/icon-128x128.png ] && cp public/icons/icon-128x128.png build/icons/128x128.png) || true
+          [ -f build/icons/192x192.png ] || ([ -f public/pwa-192x192.png ] && cp public/pwa-192x192.png build/icons/192x192.png) || true
+          [ -f build/icons/256x256.png ] || ([ -f public/icons/icon-256x256.png ] && cp public/icons/icon-256x256.png build/icons/256x256.png) || true
+          [ -f build/icons/512x512.png ] || ([ -f public/pwa-512x512.png ] && cp public/pwa-512x512.png build/icons/512x512.png) || true
+          [ -f build/icons/1024x1024.png ] || ([ -f public/icons/icon-1024x1024.png ] && cp public/icons/icon-1024x1024.png build/icons/1024x1024.png) || true
+          [ -f build/icon.png ] || ([ -f public/pwa-512x512.png ] && cp public/pwa-512x512.png build/icon.png) || true
+
       - name: Build offline-first web bundle (all 604 Mushaf pages & fonts)
         run: npm run build
 
@@ -102,7 +140,7 @@ jobs:
         run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Build Linux packages (.AppImage & .deb)
-        run: npx electron-builder --linux --x64 --config electron-builder.json
+        run: npx electron-builder --linux --x64 --publish never --config electron-builder.json
 
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4

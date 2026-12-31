@@ -5,9 +5,12 @@ import {
   MEDINA_1405_TAJWEED_LIGHT,
   getTajweedClassName,
   getWordTajweedRule,
+  type ActiveTajweedRule,
 } from '../utils/tajweed';
+import type { MadinaLineMetric } from './MushafAnalyzerSheet';
 import type {
   HideMode,
+  MadinaLayoutId,
   PracticeMode,
   QuranPageData,
   QuranWord,
@@ -20,12 +23,14 @@ const QMH_SCRIPT_ID = 'quran-madina-html-loader-script';
 const QMH_TAG = 'quran-madina-html';
 
 let qmhLoadPromise: Promise<void> | null = null;
+let loadedLayout: MadinaLayoutId | null = null;
 
-function ensureQuranMadinaLoaded(layout: '1405H' | '1441H' = '1405H'): Promise<void> {
+function ensureQuranMadinaLoaded(layout: MadinaLayoutId = '1405H'): Promise<void> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return Promise.resolve();
   }
   if (window.customElements?.get(QMH_TAG)) {
+    if (!loadedLayout) loadedLayout = layout;
     return Promise.resolve();
   }
   if (qmhLoadPromise) return qmhLoadPromise;
@@ -34,10 +39,14 @@ function ensureQuranMadinaLoaded(layout: '1405H' | '1441H' = '1405H'): Promise<v
     const existing = document.getElementById(QMH_SCRIPT_ID) as HTMLScriptElement | null;
     if (existing) {
       if (window.customElements?.get(QMH_TAG)) {
+        loadedLayout = layout;
         resolve();
         return;
       }
-      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('load', () => {
+        loadedLayout = layout;
+        resolve();
+      }, { once: true });
       existing.addEventListener('error', () => {
         qmhLoadPromise = null;
         reject(new Error('Failed to load bundled quran-madina-html script.'));
@@ -51,7 +60,10 @@ function ensureQuranMadinaLoaded(layout: '1405H' | '1441H' = '1405H'): Promise<v
     script.async = true;
     script.setAttribute('data-cdn', '/quran-madina/');
     script.setAttribute('data-layout', layout);
-    script.onload = () => resolve();
+    script.onload = () => {
+      loadedLayout = layout;
+      resolve();
+    };
     script.onerror = () => {
       qmhLoadPromise = null;
       reject(new Error('Failed to load bundled quran-madina-html script.'));
@@ -62,6 +74,10 @@ function ensureQuranMadinaLoaded(layout: '1405H' | '1441H' = '1405H'): Promise<v
   return qmhLoadPromise;
 }
 
+export function getLoadedMadinaLayout(): MadinaLayoutId | null {
+  return loadedLayout;
+}
+
 const TAJWEED_HEX_LIGHT: Record<string, string> = MEDINA_1405_TAJWEED_LIGHT;
 const TAJWEED_HEX_DARK: Record<string, string> = MEDINA_1405_TAJWEED_DARK;
 
@@ -69,8 +85,10 @@ interface MadinaHtmlRendererProps {
   page: number;
   pageData: QuranPageData;
   isDark: boolean;
+  madinaLayout?: MadinaLayoutId;
   fontSizeScale?: number;
   tajweedColors: boolean;
+  focusedTajweedRule?: ActiveTajweedRule | null;
   highlightMistakeHistory: boolean;
   highlightSimilarPhrases: boolean;
   savedMistakes: StoredMistakeRecord[];
@@ -80,9 +98,11 @@ interface MadinaHtmlRendererProps {
   onRevealWord: (wordId: string) => void;
   result: RecitationResult | null;
   selectedWordId: string | null;
+  activeWordId?: string | null;
   onSelectWord: (word: QuranWord, alignment?: WordAlignment) => void;
   focusedAyahNumber: number | null;
   fitToContainer?: boolean;
+  onLineMetricsChange?: (metrics: MadinaLineMetric[]) => void;
   onReadyFailed?: () => void;
 }
 
@@ -92,7 +112,9 @@ export function MadinaHtmlRenderer({
   page,
   pageData,
   isDark,
+  madinaLayout = '1405H',
   tajweedColors,
+  focusedTajweedRule = null,
   highlightMistakeHistory,
   highlightSimilarPhrases,
   savedMistakes,
@@ -102,9 +124,11 @@ export function MadinaHtmlRenderer({
   onRevealWord,
   result,
   selectedWordId,
+  activeWordId = null,
   onSelectWord,
   focusedAyahNumber,
   fitToContainer = true,
+  onLineMetricsChange,
   onReadyFailed,
 }: MadinaHtmlRendererProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -117,10 +141,10 @@ export function MadinaHtmlRenderer({
   const pageScaleRef = useRef<number>(1);
   const [natSize, setNatSize] = useState<{ w: number; h: number } | null>(null);
 
-  // Load bundled offline Madina 1405H engine once
+  // Load bundled offline Madina engine (1405H or 1441H) once
   useEffect(() => {
     let active = true;
-    ensureQuranMadinaLoaded('1405H')
+    ensureQuranMadinaLoaded(madinaLayout)
       .then(() => {
         if (active) setReady(true);
       })
@@ -133,7 +157,7 @@ export function MadinaHtmlRenderer({
     return () => {
       active = false;
     };
-  }, [onReadyFailed]);
+  }, [madinaLayout, onReadyFailed]);
 
   // Measure container width+height AND the true unscaled rendered 15-line page box
   // (including overflowing ayah rosettes and diacritics) so BOTH left and right edges
@@ -156,9 +180,11 @@ export function MadinaHtmlRenderer({
       let maxRight = -Infinity;
       let minTop = Infinity;
       let maxBottom = -Infinity;
+      const rawMetrics: { w: number; words: number; chars: number; isHeader: boolean; preview: string }[] = [];
 
       lines.forEach((ln) => {
-        maxLineW = Math.max(maxLineW, ln.offsetWidth, ln.scrollWidth);
+        const w = Math.max(ln.offsetWidth, ln.scrollWidth);
+        maxLineW = Math.max(maxLineW, w);
         const r = ln.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
           minLeft = Math.min(minLeft, r.left);
@@ -166,7 +192,32 @@ export function MadinaHtmlRenderer({
           minTop = Math.min(minTop, r.top);
           maxBottom = Math.max(maxBottom, r.bottom);
         }
+        const wordEls = ln.querySelectorAll<HTMLElement>('.quran-madina-html-word');
+        const text = (ln.textContent || '').trim();
+        const isHeader = Boolean(ln.querySelector('.quran-madina-html-sura-start'));
+        rawMetrics.push({
+          w,
+          words: Array.from(wordEls).filter((el) => /[\u0621-\u064A\u066E-\u06D3]/.test(el.textContent || '')).length,
+          chars: text.length,
+          isHeader,
+          preview: text.slice(0, 34),
+        });
       });
+
+      if (onLineMetricsChange && rawMetrics.length > 0) {
+        const denom = Math.max(1, maxLineW);
+        onLineMetricsChange(
+          rawMetrics.map((m, idx) => ({
+            lineNumber: idx + 1,
+            wordCount: m.words,
+            charCount: m.chars,
+            widthPx: Math.round(m.w),
+            fillRatio: Math.max(0.08, Math.min(1, m.w / denom)),
+            isHeader: m.isHeader,
+            preview: m.preview,
+          })),
+        );
+      }
 
       const contentEl = (host.firstElementChild as HTMLElement | null) ?? host;
       const rect = host.getBoundingClientRect();
@@ -255,7 +306,7 @@ export function MadinaHtmlRenderer({
       ro.disconnect();
       mo.disconnect();
     };
-  }, [fitToContainer, page, ready]);
+  }, [fitToContainer, onLineMetricsChange, page, ready]);
 
   // Fast lookups for alignment, QuranWord metadata, and historical mistakes
   const alignmentByWordId = useMemo(() => {
@@ -330,8 +381,6 @@ export function MadinaHtmlRenderer({
 
         wordEls.forEach((wordEl) => {
           const rawWordText = wordEl.textContent || '';
-          // Critical 1-to-1 sync: quran-madina-html also emits .quran-madina-html-word for ayah-end
-          // rosettes (۝١) and rub/sajda signs, which localQuranDb skips. Never increment index for them!
           const isRealWord =
             wordEl.hasAttribute('data-qmh-w') || /[\u0621-\u064A\u066E-\u06D3]/.test(rawWordText);
           if (!isRealWord) {
@@ -340,6 +389,7 @@ export function MadinaHtmlRenderer({
             wordEl.style.color = '';
             wordEl.style.filter = '';
             wordEl.style.boxShadow = '';
+            wordEl.style.opacity = '';
             return;
           }
 
@@ -349,6 +399,7 @@ export function MadinaHtmlRenderer({
           const alignment = alignmentByWordId.get(wordId);
           const status = alignment?.status;
           const isSelected = selectedWordId === wordId;
+          const isActiveCursor = activeWordId === wordId;
           const isPastMistake = historicalMistakeIds.has(wordId);
           const isConcealed =
             practiceMode === 'memorize' &&
@@ -359,7 +410,7 @@ export function MadinaHtmlRenderer({
           wordEl.dataset.qmhWordId = wordId;
           wordEl.style.cursor = 'pointer';
           wordEl.style.borderRadius = '3px';
-          wordEl.style.transition = 'background-color 140ms ease, color 140ms ease, filter 140ms ease';
+          wordEl.style.transition = 'background-color 140ms ease, color 140ms ease, filter 140ms ease, opacity 140ms ease';
 
           // Reset visual styles cleanly
           wordEl.style.backgroundColor = '';
@@ -368,6 +419,7 @@ export function MadinaHtmlRenderer({
           wordEl.style.textDecoration = '';
           wordEl.style.boxShadow = '';
           wordEl.style.backgroundImage = '';
+          wordEl.style.opacity = '';
 
           if (isConcealed) {
             if (hideMode === 'blur') {
@@ -383,7 +435,7 @@ export function MadinaHtmlRenderer({
             } else if (hideMode === 'first-letter') {
               wordEl.style.color = isDark ? 'rgba(242,242,242,0.2)' : 'rgba(17,17,17,0.18)';
             }
-            if (isSelected) {
+            if (isActiveCursor || isSelected) {
               wordEl.style.boxShadow = 'inset 0 -2px 0 #55e6a5';
             }
             return;
@@ -410,20 +462,36 @@ export function MadinaHtmlRenderer({
           } else if (isSimilar) {
             wordEl.style.backgroundColor = isDark ? 'rgba(96,165,250,0.20)' : 'rgba(59,130,246,0.12)';
           } else if (tajweedColors) {
-            const rawText = wordEl.textContent || '';
-            const rule = getWordTajweedRule(rawText);
-            if (rule !== 'none' && palette[rule]) {
+            const rule = getWordTajweedRule(rawWordText);
+            if (focusedTajweedRule) {
+              // Spotlight mode from interactive Tajweed legend (Quran-Tajweed-Web)
+              if (rule === focusedTajweedRule && palette[rule]) {
+                wordEl.style.color = palette[rule];
+                wordEl.style.backgroundColor = isDark
+                  ? 'rgba(255,255,255,0.10)'
+                  : 'rgba(15,23,42,0.06)';
+              } else {
+                wordEl.style.opacity = '0.28';
+              }
+            } else if (rule !== 'none' && palette[rule]) {
               wordEl.style.color = palette[rule];
             }
           }
 
-          if (isSelected) {
+          // Smooth active-word voice/audio cursor highlight
+          if (isActiveCursor) {
+            wordEl.style.backgroundColor = isDark
+              ? 'rgba(85,230,165,0.28)'
+              : 'rgba(38,196,133,0.24)';
+            wordEl.style.boxShadow = isDark
+              ? 'inset 0 -2px 0 #55e6a5'
+              : 'inset 0 -2px 0 #0e623f';
+          } else if (isSelected) {
             wordEl.style.boxShadow = 'inset 0 -2px 0 #55e6a5';
           }
         });
       });
 
-      // Keep unused import check clean
       void getTajweedClassName;
     };
 
@@ -455,9 +523,11 @@ export function MadinaHtmlRenderer({
       host.removeEventListener('click', handleClick, true);
     };
   }, [
+    activeWordId,
     alignmentByWordId,
     ayahGlobalByKey,
     focusedAyahNumber,
+    focusedTajweedRule,
     hideMode,
     highlightSimilarPhrases,
     historicalMistakeIds,

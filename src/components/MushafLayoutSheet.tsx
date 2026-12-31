@@ -12,7 +12,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import type { Language, ViewMode } from '../types';
+import type { Language, MadinaLayoutId, ViewMode } from '../types';
 import type { Translations } from '../i18n/translations';
 
 interface MushafLayoutSheetProps {
@@ -31,6 +31,9 @@ interface MushafLayoutSheetProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  madinaLayout?: MadinaLayoutId;
+  onChangeMadinaLayout?: (layout: MadinaLayoutId) => void;
+  onOpenAnalyzer?: () => void;
 }
 
 export function MushafLayoutSheet({
@@ -49,6 +52,9 @@ export function MushafLayoutSheet({
   theme,
   onToggleTheme,
   onOpenSettings,
+  madinaLayout = '1405H',
+  onChangeMadinaLayout,
+  onOpenAnalyzer,
 }: MushafLayoutSheetProps) {
   if (!open) return null;
 
@@ -230,6 +236,68 @@ export function MushafLayoutSheet({
               );
             })}
           </div>
+
+          {/* Medina Mushaf Edition (1405H Classic vs 1441H New) + Analyzer Shortcut */}
+          {viewMode === 'medina' && onChangeMadinaLayout && (
+            <div className="rounded-2xl bg-white dark:bg-[#272727] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#52525b] dark:text-[#a1a1aa]">
+                  {language === 'ug'
+                    ? 'مەدىنە مۇسھەپ نەشرى'
+                    : language === 'ar'
+                      ? 'طبعة مصحف المدينة'
+                      : language === 'en'
+                        ? 'Madinah Mushaf Edition'
+                        : 'Medine Mushaf Baskısı'}
+                </span>
+                {onOpenAnalyzer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAnalyzer();
+                    }}
+                    className="text-xs font-semibold text-[#0e623f] dark:text-[#55e6a5] hover:underline cursor-pointer"
+                  >
+                    {language === 'ug'
+                      ? 'تەھلىلنى ئېچىش'
+                      : language === 'ar'
+                        ? 'تحليل الصفحة'
+                        : language === 'en'
+                          ? 'Open Analyzer'
+                          : 'Analizi Aç'}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(['1405H', '1441H'] as const).map((ed) => {
+                  const active = madinaLayout === ed;
+                  return (
+                    <button
+                      key={ed}
+                      type="button"
+                      onClick={() => {
+                        if (!active) onChangeMadinaLayout(ed);
+                      }}
+                      className={`h-10 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                        active
+                          ? 'border-[#55e6a5] bg-[#55e6a5]/15 text-[#0e623f] dark:text-[#55e6a5]'
+                          : 'border-black/8 dark:border-white/10 text-[#3f3f46] dark:text-[#d4d4d8] hover:bg-black/4 dark:hover:bg-white/6'
+                      }`}
+                    >
+                      {ed === '1405H'
+                        ? language === 'ar'
+                          ? '١٤٠٥هـ (كلاسيك)'
+                          : '1405H (Klasik)'
+                        : language === 'ar'
+                          ? '١٤٤١هـ (جديد)'
+                          : '1441H (Yeni)'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Quick reader controls inside the bottom sheet */}
           <div className="pt-1 space-y-2">

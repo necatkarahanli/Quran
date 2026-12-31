@@ -3,6 +3,7 @@
   "productName": "Quranim",
   "asar": true,
   "npmRebuild": false,
+  "publish": null,
   "extraMetadata": {
     "description": "Quranim - Cevrimdisi Medine Mushafi ve Ezber Studyosu",
     "author": "Quranim <support@quranim.local>"

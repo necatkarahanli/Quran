@@ -122,6 +122,81 @@ const RULE_META: Record<Exclude<TajweedRule, 'none'>, RuleMeta> = {
             ? 'Hold the nasal sound evenly for two counts.'
             : 'Gunne sesini genizden 2 hareke ölçüsünde dengeli tutun.',
   },
+  idgham: {
+    id: 'idgham',
+    dotClass: 'bg-[#6d28d9] dark:bg-[#c4b5fd]',
+    softBgClass: 'bg-[#6d28d9]/10 dark:bg-[#c4b5fd]/15 border-[#6d28d9]/25 dark:border-[#c4b5fd]/30',
+    textClass: 'text-[#6d28d9] dark:text-[#c4b5fd]',
+    lettersSample: 'ي ر م ل و ن',
+    label: (lang) =>
+      lang === 'ug' ? 'ئىدغام' : lang === 'ar' ? 'إدغام' : lang === 'en' ? 'Idgham' : 'İdgam',
+    desc: (lang) =>
+      lang === 'ug'
+        ? 'سۈكۈنلۈك نۇن ياكى تەنۋىن كېيىنكى ي، ر، م، ل، و، ن ھەرپلىرىگە قوشۇپ ئوقۇلىدۇ.'
+        : lang === 'ar'
+          ? 'إدخال النون الساكنة أو التنوين في أحد حروف يرملون.'
+          : lang === 'en'
+            ? 'Merge noon sakinah or tanween smoothly into the following ي ر م ل و ن letter.'
+            : 'Cezimli nun veya tenvin kendisinden sonra gelen ي ر م ل و ن harflerine katılarak okunur.',
+    practiceHint: (lang) =>
+      lang === 'ug'
+        ? 'ئىككى ھەرپنى راۋان بىرلەشتۈرۈپ ئوقۇڭ.'
+        : lang === 'ar'
+          ? 'ادمج الحرفين بنعومة وراعِ الغنة في حروف ينمو.'
+          : lang === 'en'
+            ? 'Blend both letters smoothly and keep nasal resonance for ي ن م و.'
+            : 'İki harfi yumuşakça birleştirin; ي ن م و harflerinde gunneyi koruyun.',
+  },
+  ikhfa: {
+    id: 'ikhfa',
+    dotClass: 'bg-[#be185d] dark:bg-[#f9a8d4]',
+    softBgClass: 'bg-[#be185d]/10 dark:bg-[#f9a8d4]/15 border-[#be185d]/25 dark:border-[#f9a8d4]/30',
+    textClass: 'text-[#be185d] dark:text-[#f9a8d4]',
+    lettersSample: 'ت ث ج د ذ ز س ش ص ض ط ظ ف ق ك',
+    label: (lang) =>
+      lang === 'ug' ? 'ئىخفا' : lang === 'ar' ? 'إخفاء' : lang === 'en' ? 'Ikhfa' : 'İhfa',
+    desc: (lang) =>
+      lang === 'ug'
+        ? 'سۈكۈنلۈك نۇن ياكى تەنۋىن 15 ئىخفا ھەرپىدىن بۇرۇن يوشۇرۇلۇپ غۇننە بىلەن ئوقۇلىدۇ.'
+        : lang === 'ar'
+          ? 'إخفاء النون الساكنة أو التنوين مع غنة بمقدار حركتين قبل حروف الإخفاء.'
+          : lang === 'en'
+            ? 'Conceal noon sakinah or tanween with a 2-count nasal tone before the 15 ikhfa letters.'
+            : 'Cezimli nun veya tenvin 15 ihfa harfinden önce gizlenerek genizden okunur.',
+    practiceHint: (lang) =>
+      lang === 'ug'
+        ? 'نۇن ئاۋازىنى تولۇق باستۇرماي كېيىنكى ھەرپكە تەييارلىنىڭ.'
+        : lang === 'ar'
+          ? 'اجعل الغنة خفيفة مهيأة لمخرج الحرف التالي.'
+          : lang === 'en'
+            ? 'Prepare the tongue for the next letter while holding a light nasal tone.'
+            : 'Dil ucunu sonraki harfin mahrecine yaklaştırarak hafif gunne ile okuyun.',
+  },
+  iqlab: {
+    id: 'iqlab',
+    dotClass: 'bg-[#b45309] dark:bg-[#fcd34d]',
+    softBgClass: 'bg-[#b45309]/10 dark:bg-[#fcd34d]/15 border-[#b45309]/25 dark:border-[#fcd34d]/30',
+    textClass: 'text-[#b45309] dark:text-[#fcd34d]',
+    lettersSample: 'ب · ۢ',
+    label: (lang) =>
+      lang === 'ug' ? 'ئىقلاب' : lang === 'ar' ? 'إقلاب' : lang === 'en' ? 'Iqlab' : 'İklab',
+    desc: (lang) =>
+      lang === 'ug'
+        ? 'سۈكۈنلۈك نۇن ياكى تەنۋىن ب ھەرپىدىن بۇرۇن مىم ئاۋازىغا ئۆزگەرتىلىپ ئوقۇلىدۇ.'
+        : lang === 'ar'
+          ? 'قلب النون الساكنة أو التنوين ميماً مخفاة مع غنة قبل حرف الباء.'
+          : lang === 'en'
+            ? 'Convert noon sakinah or tanween into a softly held meem sound before ب.'
+            : 'ب harfinden önce gelen sakin nun veya tenvin hafif mim sesine çevrilir.',
+    practiceHint: (lang) =>
+      lang === 'ug'
+        ? 'لەۋلىرىڭىزنى يېنىك يېپىپ غۇننە بىلەن ئوقۇڭ.'
+        : lang === 'ar'
+          ? 'أطبق الشفتين برفق مع غنة بمقدار حركتين.'
+          : lang === 'en'
+            ? 'Bring the lips gently together while holding the nasal resonance.'
+            : 'Dudakları sıkmadan hafifçe yaklaştırarak 2 hareke gunne yapın.',
+  },
   madd: {
     id: 'madd',
     dotClass: 'bg-[#9e3f0f] dark:bg-[#fca86d]',
@@ -338,6 +413,9 @@ export function TajweedCorrectionView({
     const counts: Record<Exclude<TajweedRule, 'none'>, number> = {
       qalqalah: 0,
       ghunnah: 0,
+      idgham: 0,
+      ikhfa: 0,
+      iqlab: 0,
       madd: 0,
       silent: 0,
     };
