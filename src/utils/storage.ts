@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: FeedbackSettings = {
   examStrictMode: false,
   autoVoiceCorrect: false,
   tajweedStrictPass: false,
+  detectHarakatErrors: false,
   recognitionEngine: 'auto',
   dailyGoalPages: 2,
   reminderEnabled: false,
@@ -149,6 +150,10 @@ export function loadUserState(): UserState {
         typeof parsed.settings?.tajweedStrictPass === 'boolean'
           ? parsed.settings.tajweedStrictPass
           : DEFAULT_SETTINGS.tajweedStrictPass,
+      detectHarakatErrors:
+        typeof parsed.settings?.detectHarakatErrors === 'boolean'
+          ? parsed.settings.detectHarakatErrors
+          : DEFAULT_SETTINGS.detectHarakatErrors,
       recognitionEngine:
         parsed.settings?.recognitionEngine === 'offline' ? 'offline' : 'auto',
       dailyGoalPages:

@@ -155,6 +155,26 @@ export function LearningCourseView({
   const [manualOpen, setManualOpen] = useState(false);
   const [manualText, setManualText] = useState('');
   const [courseOptionsOpen, setCourseOptionsOpen] = useState(false);
+  const [boxFontOffset, setBoxFontOffset] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem('kuranim_course_box_offset');
+      const num = saved ? parseInt(saved, 10) : 0;
+      return Number.isFinite(num) ? Math.max(-8, Math.min(10, num)) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const adjustBoxFont = useCallback((delta: number) => {
+    setBoxFontOffset((prev) => {
+      const next = Math.max(-8, Math.min(10, prev + delta));
+      try {
+        window.localStorage.setItem('kuranim_course_box_offset', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   // Shared mic state for HafizExamPanel
   const [examRecording, setExamRecording] = useState(false);
@@ -1114,28 +1134,29 @@ export function LearningCourseView({
               </div>
             ) : (
               <>
-                {/* Top Status Pill inside Ayah Card */}
-                <div className="shrink-0 flex items-center justify-between gap-2">
+                {/* Top Status Pill inside Ayah Card (wraps cleanly, never overlaps first row) */}
+                <div className="shrink-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-1.5 mb-1 border-b border-[#e5e7eb]/70 dark:border-[#2a2a2a]/80">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1.5 ${phaseTone}`}
+                    className={`max-w-full px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1.5 ${phaseTone}`}
                   >
                     {phase === 'listening' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] animate-pulse" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] animate-pulse shrink-0" />
                     )}
-                    {phase === 'checking' && <Loader2 className="w-3 h-3 animate-spin" />}
+                    {phase === 'checking' && <Loader2 className="w-3 h-3 animate-spin shrink-0" />}
                     <span className="truncate">{phaseLabel}</span>
                     {phase === 'teaching' && settings.ayahRepeatCount > 1 && (
-                      <span className="tabular-nums">
+                      <span className="tabular-nums shrink-0">
                         {repeatStep}/{settings.ayahRepeatCount}
                       </span>
                     )}
                   </span>
 
-                  <div className="flex items-center gap-2 text-[11px] font-semibold tabular-nums">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold tabular-nums ms-auto shrink-0">
                     {lastResult && (
                       <span
                         className={
-                          lastResult.accuracy >= settings.imitationPassScore
+                          lastResult.accuracy >=
+                          (settings.tajweedStrictPass ? 80 : settings.imitationPassScore)
                             ? 'text-[#16a34a] dark:text-[#55e6a5]'
                             : 'text-[#dc2626] dark:text-[#f87171]'
                         }
@@ -1143,119 +1164,175 @@ export function LearningCourseView({
                         %{lastResult.accuracy}
                       </span>
                     )}
-                    <span className="text-[#6b7280] dark:text-[#a1a1aa]">
+                    <span className="text-[#6b7280] dark:text-[#a1a1aa] whitespace-nowrap">
                       {getSurahLocalizedName(activeAyah.surahNumber, language, activeAyah.surahEnglishName)} ·{' '}
                       {activeAyah.numberInSurah}
                     </span>
-                  </div>
-                </div>
-
-                {/* Optional Surah Banner + Word-by-Word Square Boxes Stage */}
-                <div className="flex-1 min-h-0 flex flex-col items-center justify-center overflow-y-auto quiet-scroll py-1.5 gap-2">
-                  {showSurahHeaderOnActive && (
-                    <div className="w-full max-w-[520px] shrink-0 text-center space-y-0.5">
-                      <div className="rounded-md border border-[#1f1f1f]/70 dark:border-[#9fb3ab]/60 bg-[#f5f6f7] dark:bg-[#262626] px-3 py-0.5 inline-block">
-                        <span dir="rtl" className="font-quran text-lg sm:text-xl text-[#111111] dark:text-[#f2f2f2]">
-                          {activeAyah.surahNameArabic}
-                        </span>
-                      </div>
-                      {activeAyah.hasBismillah && (
-                        <div dir="rtl" className="font-quran text-lg sm:text-xl text-[#111111] dark:text-[#f2f2f2]">
-                          {t.labels.bismillah}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* WORD-BY-WORD SQUARE PROGRESS BOXES ("kare kare") */}
-                  <div
-                    dir="rtl"
-                    className="w-full flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-1"
-                  >
-                    {activeAyah.words.map((w, wi) => {
-                      const al = alignmentByWordId.get(w.id);
-                      const isCurrentTarget =
-                        !al && wi === activeWordIdx && (phase === 'listening' || phase === 'ready' || phase === 'teaching');
-
-                      let boxCls =
-                        'border-[#d4d4d8] dark:border-[#3f3f46] bg-[#fafafa] dark:bg-[#222222] text-[#141414] dark:text-[#f2f2f2]';
-
-                      if (al?.status === 'correct') {
-                        boxCls =
-                          'border-[#16a34a] bg-[#55e6a5]/28 text-[#065f46] dark:text-[#6ee7b7] shadow-xs';
-                      } else if (al?.status === 'wrong') {
-                        boxCls =
-                          'border-[#ef4444] bg-[#ef4444]/18 text-[#991b1b] dark:text-[#fca5a5]';
-                      } else if (al?.status === 'skipped') {
-                        boxCls =
-                          'border-[#eab308] border-dashed bg-[#eab308]/16 text-[#92400e] dark:text-[#fcd34d]';
-                      } else if (isCurrentTarget) {
-                        boxCls =
-                          'border-[#26c485] bg-[#55e6a5]/14 ring-2 ring-[#55e6a5]/45 text-[#111111] dark:text-[#f5f5f5] scale-[1.03]';
-                      }
-
-                      const dynamicFont =
-                        activeAyah.words.length > 26
-                          ? 19
-                          : activeAyah.words.length > 16
-                            ? 22
-                            : Math.min(32, Math.max(24, settings.quranFontSize || 28));
-
-                      return (
-                        <button
-                          key={w.id}
-                          type="button"
-                          onClick={() => onHearWord(w.text)}
-                          title={w.text}
-                          className={`inline-flex items-center justify-center rounded-lg border-[1.5px] px-2 sm:px-2.5 py-0.5 sm:py-1 transition-all duration-150 cursor-pointer font-quran leading-[1.65] ${boxCls}`}
-                          style={{ fontSize: `${dynamicFont}px` }}
-                        >
-                          {shouldMaskActive && !al ? (
-                            <span
-                              className="inline-block h-[0.75em] rounded bg-[#d4d4d8]/80 dark:bg-[#3f3f46]"
-                              style={{
-                                width: `${Math.max(
-                                  1.2,
-                                  Math.min(3.2, w.text.replace(/[\u064B-\u065F\u0670]/g, '').length * 0.45),
-                                )}em`,
-                              }}
-                            />
-                          ) : (
-                            <span
-                              className={
-                                !al && settings.tajweedColors
-                                  ? getWholeWordTajweedClass(w.text, true)
-                                  : undefined
-                              }
-                            >
-                              {w.text}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-
-                    <span
+                    <div
                       dir="ltr"
-                      className={`inline-flex items-center justify-center w-7 h-7 rounded-full border font-quran select-none text-xs ${
-                        masteredIndices.has(activeIndex)
-                          ? 'border-[#16a34a] bg-[#16a34a] text-white'
-                          : 'border-[#8f7132]/75 bg-[#f5f6f7] dark:bg-[#262626] text-[#59441a] dark:text-[#ecd18d]'
-                      }`}
+                      className="inline-flex items-center rounded-md border border-[#e0e2e5] dark:border-[#363636] bg-[#f7f7f8] dark:bg-[#242424] overflow-hidden"
                     >
-                      {masteredIndices.has(activeIndex) ? '✓' : toArabicDigits(activeAyah.numberInSurah)}
-                    </span>
+                      <button
+                        type="button"
+                        onClick={() => adjustBoxFont(-2)}
+                        disabled={boxFontOffset <= -8}
+                        aria-label="Decrease ayah text size"
+                        className="px-1.5 py-0.5 text-[10px] font-bold text-[#374151] dark:text-[#e5e7eb] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                      >
+                        A-
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustBoxFont(2)}
+                        disabled={boxFontOffset >= 10}
+                        aria-label="Increase ayah text size"
+                        className="px-1.5 py-0.5 text-[10px] font-bold text-[#374151] dark:text-[#e5e7eb] border-s border-[#e0e2e5] dark:border-[#363636] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                      >
+                        A+
+                      </button>
+                    </div>
                   </div>
-
-                  {showTranslation && language !== 'ar' && activeAyah.translation && (
-                    <p
-                      dir={language === 'ug' ? 'rtl' : 'ltr'}
-                      className="text-[11px] sm:text-xs text-center leading-snug text-[#4b5563] dark:text-[#c4c4c8] max-w-[600px] line-clamp-2 px-2"
-                    >
-                      {activeAyah.translation}
-                    </p>
-                  )}
                 </div>
+
+                {/* Optional Surah Banner + Word-by-Word Square Boxes Stage
+                    NOTE: justify-start + inner my-auto ensures short ayahs center cleanly
+                    while long ayahs NEVER clip their first top row above the scroll origin! */}
+                {(() => {
+                  const wc = activeAyah.words.length;
+                  const baseFont =
+                    wc >= 48
+                      ? 12.5
+                      : wc >= 35
+                        ? 13.5
+                        : wc >= 26
+                          ? 15
+                          : wc >= 19
+                            ? 17
+                            : wc >= 13
+                              ? 20
+                              : wc >= 7
+                                ? 24
+                                : Math.min(30, Math.max(24, settings.quranFontSize || 27));
+                  const dynamicFont = Math.max(11, Math.min(34, Math.round((baseFont + boxFontOffset) * 2) / 2));
+                  const isCompact = wc >= 18 || dynamicFont <= 17;
+                  const gapCls = wc >= 30 ? 'gap-1' : isCompact ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2';
+                  const padCls =
+                    wc >= 30
+                      ? 'px-1.5 py-[2px] rounded-md border leading-[1.38]'
+                      : isCompact
+                        ? 'px-1.5 py-0.5 rounded-md border-[1.25px] leading-[1.45]'
+                        : 'px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg border-[1.5px] leading-[1.6]';
+
+                  return (
+                    <div className="flex-1 min-h-0 flex flex-col items-center justify-start overflow-y-auto overflow-x-hidden quiet-scroll py-1 px-0.5">
+                      <div className="w-full my-auto flex flex-col items-center gap-1.5">
+                        {showSurahHeaderOnActive && (
+                          <div className="w-full max-w-[520px] shrink-0 text-center space-y-0.5">
+                            <div className="rounded-md border border-[#1f1f1f]/70 dark:border-[#9fb3ab]/60 bg-[#f5f6f7] dark:bg-[#262626] px-3 py-0.5 inline-block">
+                              <span dir="rtl" className="font-quran text-base sm:text-lg text-[#111111] dark:text-[#f2f2f2]">
+                                {activeAyah.surahNameArabic}
+                              </span>
+                            </div>
+                            {activeAyah.hasBismillah && (
+                              <div dir="rtl" className="font-quran text-base sm:text-lg text-[#111111] dark:text-[#f2f2f2]">
+                                {t.labels.bismillah}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* WORD-BY-WORD SQUARE PROGRESS BOXES ("kare kare") */}
+                        <div
+                          dir="rtl"
+                          className={`w-full flex flex-wrap items-center justify-center ${gapCls} px-0.5`}
+                        >
+                          {activeAyah.words.map((w, wi) => {
+                            const al = alignmentByWordId.get(w.id);
+                            const isCurrentTarget =
+                              !al &&
+                              wi === activeWordIdx &&
+                              (phase === 'listening' || phase === 'ready' || phase === 'teaching');
+
+                            let boxCls =
+                              'border-[#d4d4d8] dark:border-[#3f3f46] bg-[#fafafa] dark:bg-[#222222] text-[#141414] dark:text-[#f2f2f2]';
+
+                            if (al?.status === 'correct') {
+                              boxCls =
+                                'border-[#16a34a] bg-[#55e6a5]/28 text-[#065f46] dark:text-[#6ee7b7] shadow-xs';
+                            } else if (al?.status === 'wrong') {
+                              boxCls =
+                                'border-[#ef4444] bg-[#ef4444]/18 text-[#991b1b] dark:text-[#fca5a5]';
+                            } else if (al?.status === 'skipped') {
+                              boxCls =
+                                'border-[#eab308] border-dashed bg-[#eab308]/16 text-[#92400e] dark:text-[#fcd34d]';
+                            } else if (isCurrentTarget) {
+                              boxCls =
+                                'border-[#26c485] bg-[#55e6a5]/14 ring-2 ring-[#55e6a5]/45 text-[#111111] dark:text-[#f5f5f5]';
+                            }
+
+                            return (
+                              <button
+                                key={w.id}
+                                type="button"
+                                onClick={() => onHearWord(w.text)}
+                                title={w.text}
+                                className={`inline-flex items-center justify-center max-w-full transition-all duration-150 cursor-pointer font-quran ${padCls} ${boxCls}`}
+                                style={{ fontSize: `${dynamicFont}px` }}
+                              >
+                                {shouldMaskActive && !al ? (
+                                  <span
+                                    className="inline-block h-[0.75em] rounded bg-[#d4d4d8]/80 dark:bg-[#3f3f46]"
+                                    style={{
+                                      width: `${Math.max(
+                                        1.1,
+                                        Math.min(
+                                          3,
+                                          w.text.replace(/[\u064B-\u065F\u0670]/g, '').length * 0.42,
+                                        ),
+                                      )}em`,
+                                    }}
+                                  />
+                                ) : (
+                                  <span
+                                    className={
+                                      !al && settings.tajweedColors
+                                        ? getWholeWordTajweedClass(w.text, true)
+                                        : undefined
+                                    }
+                                  >
+                                    {w.text}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+
+                          <span
+                            dir="ltr"
+                            className={`inline-flex items-center justify-center rounded-full border font-quran select-none shrink-0 ${
+                              isCompact ? 'w-6 h-6 text-[10.5px]' : 'w-7 h-7 text-xs'
+                            } ${
+                              masteredIndices.has(activeIndex)
+                                ? 'border-[#16a34a] bg-[#16a34a] text-white'
+                                : 'border-[#8f7132]/75 bg-[#f5f6f7] dark:bg-[#262626] text-[#59441a] dark:text-[#ecd18d]'
+                            }`}
+                          >
+                            {masteredIndices.has(activeIndex) ? '✓' : toArabicDigits(activeAyah.numberInSurah)}
+                          </span>
+                        </div>
+
+                        {showTranslation && language !== 'ar' && activeAyah.translation && (
+                          <p
+                            dir={language === 'ug' ? 'rtl' : 'ltr'}
+                            className="text-[11px] sm:text-xs text-center leading-snug text-[#4b5563] dark:text-[#c4c4c8] max-w-[600px] line-clamp-2 px-2"
+                          >
+                            {activeAyah.translation}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Tiny Bottom Live Strip + Mini Color Legend inside Card */}
                 <div className="shrink-0 space-y-1 pt-1 border-t border-[#e5e7eb]/70 dark:border-[#2a2a2a]/80">

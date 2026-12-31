@@ -5,7 +5,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
+  ChevronLeft,
+  ChevronsLeft,
   EyeOff,
   Layers,
   Loader2,
@@ -30,6 +33,7 @@ import { LearningCourseView } from './components/LearningCourseView';
 import { TajweedCorrectionView } from './components/TajweedCorrectionView';
 import { VoiceSearchModal } from './components/VoiceSearchModal';
 import { AyahLongPressSheet, type AyahLongPressTarget } from './components/AyahLongPressSheet';
+import { PageMemorizeSheet } from './components/PageMemorizeSheet';
 import { OpeningBookSplash } from './components/OpeningBookSplash';
 import { useIdleWakeLock } from './utils/wakeLock';
 import { TRANSLATIONS } from './i18n/translations';
@@ -47,7 +51,7 @@ import {
   prefetchIndoPak15Neighbors,
   type IndoPak15PageData,
 } from './services/indopakLayoutApi';
-import { alignRecitation, pickBestTranscriptCandidate } from './utils/arabicAlign';
+import { alignRecitation, normalizeArabicWord, pickBestTranscriptCandidate } from './utils/arabicAlign';
 import {
   clearOfflineVault,
   fetchAndCacheAudioUrl,
@@ -122,6 +126,7 @@ export default function App() {
   useIdleWakeLock(10 * 60 * 1000);
   const isOnline = useOnlineStatus();
   const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [splashPreview, setSplashPreview] = useState<boolean>(false);
   const [userState, setUserState] = useState<UserState>(() => loadUserState());
   const [activeSection, setActiveSection] = useState<AppSection>('today');
   const [returnSection, setReturnSection] = useState<AppSection>('today');
@@ -144,6 +149,7 @@ export default function App() {
   const [showTranslation, setShowTranslation] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [layoutSheetOpen, setLayoutSheetOpen] = useState<boolean>(false);
+  const [pageMistakesOpen, setPageMistakesOpen] = useState<boolean>(false);
   const [reciterManagerOpen, setReciterManagerOpen] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
 
@@ -209,6 +215,14 @@ export default function App() {
   const liveCursorRef = useRef<number>(0);
   const startFromWordIdRef = useRef<string | null>(null);
   const lastStoppedWordIdRef = useRef<string | null>(null);
+  const bypassedWrongWordsRef = useRef<Record<string, string>>({});
+  const wrongAttemptsRef = useRef<Record<string, number>>({});
+  const lastWrongInfoRef = useRef<{
+    wordId: string;
+    normSpoken: string;
+    tokenCount: number;
+    rawLen: number;
+  } | null>(null);
   const lastLiveResultRef = useRef<RecitationResult | null>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
   const autoAdvanceGuardPageRef = useRef<number | null>(null);
@@ -461,6 +475,9 @@ export default function App() {
       }
       liveCursorRef.current = 0;
       lastStoppedWordIdRef.current = null;
+      bypassedWrongWordsRef.current = {};
+      wrongAttemptsRef.current = {};
+      lastWrongInfoRef.current = null;
       lastLiveResultRef.current = null;
       setFocusedAyahNumber(null);
       setSelectedWordId(null);
@@ -581,6 +598,23 @@ export default function App() {
     }
   }, [recitationPageData, revealedWordIds]);
 
+  // Reveals the next ayah that still has any hidden word ("Sonraki Ayeti Önizle" << button)
+  const handleHintNextAyah = useCallback(() => {
+    if (!recitationPageData) return;
+    for (const ayah of recitationPageData.ayahs) {
+      const hasHidden = ayah.words.some((w) => !revealedWordIds.has(w.id));
+      if (hasHidden) {
+        setRevealedWordIds((prev) => {
+          const next = new Set(prev);
+          for (const w of ayah.words) next.add(w.id);
+          return next;
+        });
+        if (ayah.words[0]) setSelectedWordId(ayah.words[0].id);
+        return;
+      }
+    }
+  }, [recitationPageData, revealedWordIds]);
+
   // Play Voice Correction (Online Gemini 3.8 TTS -> Seamless Offline Arabic SpeechSynthesis fallback!)
   const playTtsCorrection = useCallback(
     async (payload: {
@@ -693,6 +727,8 @@ export default function App() {
       const aligned: RecitationResult = {
         ...alignRecitation(recitationPageData.page, recitationPageData.ayahs, clean, focusedAyahNumber, {
           strictHifz: settings.examStrictMode,
+          tajweedStrict: settings.tajweedStrictPass,
+          detectHarakatErrors: settings.detectHarakatErrors,
           waqfTolerance: true,
         }),
         engineUsed,
@@ -777,6 +813,9 @@ export default function App() {
       offlineTranscriptRef.current = '';
       liveCursorRef.current = 0;
       lastStoppedWordIdRef.current = null;
+      bypassedWrongWordsRef.current = {};
+      wrongAttemptsRef.current = {};
+      lastWrongInfoRef.current = null;
       lastLiveResultRef.current = null;
       autoAdvanceGuardPageRef.current = null;
       if (autoAdvanceTimerRef.current !== null) {
@@ -801,20 +840,91 @@ export default function App() {
           setLiveTranscript(text);
           if (!text.trim()) return;
 
-          const live = pickBestTranscriptCandidate(
+          const alignOpts = {
+            strictHifz: settingsRef.current.examStrictMode,
+            tajweedStrict: settingsRef.current.tajweedStrictPass,
+            detectHarakatErrors: settingsRef.current.detectHarakatErrors,
+            startFromWordId: startFromWordIdRef.current,
+            waqfTolerance: true,
+            bypassedWrongWords: bypassedWrongWordsRef.current,
+          };
+
+          let live = pickBestTranscriptCandidate(
             activeData.page,
             activeData.ayahs,
             candidates,
             focusedAyahRef.current,
             liveCursorRef.current,
             isFinalChunk,
-            {
-              strictHifz: settingsRef.current.examStrictMode,
-              tajweedStrict: settingsRef.current.tajweedStrictPass,
-              startFromWordId: startFromWordIdRef.current,
-              waqfTolerance: true,
-            },
+            alignOpts,
           );
+
+          // Persist any words automatically bypassed after 3+ failed attempts in one continuous stream
+          if (Object.keys(live.autoBypassedWords).length > 0) {
+            Object.assign(bypassedWrongWordsRef.current, live.autoBypassedWords);
+            for (const wordId of Object.keys(live.autoBypassedWords)) {
+              delete wrongAttemptsRef.current[wordId];
+            }
+          }
+
+          // Track repeated distinct wrong attempts across chunks/pauses for the current frontier word.
+          // After 3 failed attempts without correction, keep the word permanently RED and continue!
+          if (live.stoppedAtWordId) {
+            const stoppedId = live.stoppedAtWordId;
+            const normSpoken = normalizeArabicWord(live.stoppedWrongSpoken);
+            const rawLen = (live.result.transcript || text).trim().split(/\s+/).filter(Boolean).length;
+            const prev = lastWrongInfoRef.current;
+
+            let delta = 0;
+            if (!prev || prev.wordId !== stoppedId) {
+              delta = Math.max(1, live.wrongTokensAtFrontier);
+            } else if (live.wrongTokensAtFrontier > prev.tokenCount) {
+              delta = live.wrongTokensAtFrontier - prev.tokenCount;
+            } else if (
+              isFinalChunk &&
+              !live.continuedAfterWrong &&
+              (rawLen !== prev.rawLen || normSpoken !== prev.normSpoken)
+            ) {
+              delta = 1;
+            }
+
+            if (delta > 0) {
+              wrongAttemptsRef.current[stoppedId] =
+                (wrongAttemptsRef.current[stoppedId] ?? 0) + delta;
+            }
+            lastWrongInfoRef.current = {
+              wordId: stoppedId,
+              normSpoken,
+              tokenCount: Math.max(prev?.wordId === stoppedId ? prev.tokenCount : 0, live.wrongTokensAtFrontier),
+              rawLen,
+            };
+
+            const attempts = wrongAttemptsRef.current[stoppedId] ?? 0;
+            if (attempts >= 3 && (live.continuedAfterWrong || isFinalChunk)) {
+              bypassedWrongWordsRef.current[stoppedId] = live.stoppedWrongSpoken;
+              delete wrongAttemptsRef.current[stoppedId];
+              lastWrongInfoRef.current = null;
+              lastStoppedWordIdRef.current = null;
+
+              live = pickBestTranscriptCandidate(
+                activeData.page,
+                activeData.ayahs,
+                candidates,
+                focusedAyahRef.current,
+                liveCursorRef.current,
+                isFinalChunk,
+                {
+                  ...alignOpts,
+                  bypassedWrongWords: bypassedWrongWordsRef.current,
+                },
+              );
+              if (Object.keys(live.autoBypassedWords).length > 0) {
+                Object.assign(bypassedWrongWordsRef.current, live.autoBypassedWords);
+              }
+            }
+          } else {
+            lastWrongInfoRef.current = null;
+          }
 
           if (live.result.transcript) {
             offlineTranscriptRef.current = live.result.transcript;
@@ -857,6 +967,9 @@ export default function App() {
                 liveCursorRef.current = 0;
                 startFromWordIdRef.current = null;
                 lastStoppedWordIdRef.current = null;
+                bypassedWrongWordsRef.current = {};
+                wrongAttemptsRef.current = {};
+                lastWrongInfoRef.current = null;
                 lastLiveResultRef.current = null;
                 offlineTranscriptRef.current = '';
                 setResult(null);
@@ -1339,6 +1452,9 @@ export default function App() {
       startFromWordIdRef.current = targetWordId;
       liveCursorRef.current = 0;
       lastStoppedWordIdRef.current = null;
+      bypassedWrongWordsRef.current = {};
+      wrongAttemptsRef.current = {};
+      lastWrongInfoRef.current = null;
       lastLiveResultRef.current = null;
       setFocusedAyahNumber(null);
       setResult(null);
@@ -1390,6 +1506,9 @@ export default function App() {
     liveCursorRef.current = 0;
     startFromWordIdRef.current = null;
     lastStoppedWordIdRef.current = null;
+    bypassedWrongWordsRef.current = {};
+    wrongAttemptsRef.current = {};
+    lastWrongInfoRef.current = null;
     lastLiveResultRef.current = null;
     setResult(null);
     setLiveTranscript('');
@@ -1496,6 +1615,9 @@ export default function App() {
     }
     liveCursorRef.current = 0;
     lastStoppedWordIdRef.current = null;
+    bypassedWrongWordsRef.current = {};
+    wrongAttemptsRef.current = {};
+    lastWrongInfoRef.current = null;
     lastLiveResultRef.current = null;
     setActiveSection(returnSection === 'mushaf' ? 'today' : returnSection);
   }, [isRecording, returnSection, stopRefAudio, stopTtsAudio]);
@@ -1505,6 +1627,8 @@ export default function App() {
   const pushedHistoryDepthRef = useRef<number>(0);
   const skipPopCountRef = useRef<number>(0);
   const backHandlersRef = useRef({
+    splashPreviewOpen: false,
+    pageMistakesOpen: false,
     ayahMenuOpen: false,
     searchOpen: false,
     reciterManagerOpen: false,
@@ -1516,6 +1640,8 @@ export default function App() {
 
   useEffect(() => {
     backHandlersRef.current = {
+      splashPreviewOpen: showSplash && splashPreview,
+      pageMistakesOpen,
       ayahMenuOpen: Boolean(ayahMenuTarget),
       searchOpen,
       reciterManagerOpen,
@@ -1529,9 +1655,12 @@ export default function App() {
     ayahMenuTarget,
     handleExitMushaf,
     layoutSheetOpen,
+    pageMistakesOpen,
     reciterManagerOpen,
     searchOpen,
     settingsOpen,
+    showSplash,
+    splashPreview,
   ]);
 
   // Reliable Android hardware / browser Back button handler:
@@ -1549,7 +1678,14 @@ export default function App() {
       const cur = backHandlersRef.current;
       let handled = false;
 
-      if (cur.ayahMenuOpen) {
+      if (cur.splashPreviewOpen) {
+        setShowSplash(false);
+        setSplashPreview(false);
+        handled = true;
+      } else if (cur.pageMistakesOpen) {
+        setPageMistakesOpen(false);
+        handled = true;
+      } else if (cur.ayahMenuOpen) {
         setAyahMenuTarget(null);
         handled = true;
       } else if (cur.searchOpen) {
@@ -1597,6 +1733,9 @@ export default function App() {
           if (next !== prev) {
             liveCursorRef.current = 0;
             lastStoppedWordIdRef.current = null;
+            bypassedWrongWordsRef.current = {};
+            wrongAttemptsRef.current = {};
+            lastWrongInfoRef.current = null;
             lastLiveResultRef.current = null;
             setResult(null);
             setLiveTranscript('');
@@ -1886,53 +2025,145 @@ export default function App() {
           <div className="mx-auto max-w-[780px] flex flex-col gap-1">
             {/* Floating translucent icon-only controls (zero text clutter over the Mushaf!) */}
             <div className="flex items-center justify-between gap-2 px-0.5">
-              {/* Left: Read / Hide-Memorize icon switch */}
-              <div
-                role="tablist"
-                aria-label="Page mode"
-                className="pointer-events-auto h-9 p-0.5 rounded-full bg-[#ffffff]/40 dark:bg-[#1a1a1a]/40 border border-black/10 dark:border-white/15 inline-flex items-center gap-0.5 backdrop-blur-md"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={practiceMode === 'read'}
-                  aria-label={modeReadLabel}
-                  title={modeReadLabel}
-                  onClick={() => {
-                    setPracticeMode('read');
-                    setRevealedWordIds(new Set());
-                  }}
-                  className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    practiceMode === 'read'
-                      ? 'bg-[#111111]/75 dark:bg-[#f2f2f2]/80 text-white dark:text-[#111111]'
-                      : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
-                  }`}
+              {/* Left: Read / Hide-Memorize icon switch + Peek Next Word (<) / Ayah (<<) */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div
+                  role="tablist"
+                  aria-label="Page mode"
+                  className="pointer-events-auto h-9 p-0.5 rounded-full bg-[#ffffff]/40 dark:bg-[#1a1a1a]/40 border border-black/10 dark:border-white/15 inline-flex items-center gap-0.5 backdrop-blur-md"
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={practiceMode === 'memorize'}
-                  aria-label={modeMemorizeLabel}
-                  title={modeMemorizeLabel}
-                  onClick={() => {
-                    setPracticeMode('memorize');
-                    if (hideMode === 'none') setHideMode('lines');
-                    setRevealedWordIds(new Set());
-                  }}
-                  className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    practiceMode === 'memorize'
-                      ? 'bg-[#0d4e38]/82 dark:bg-[#55e6a5]/82 text-white dark:text-[#06291b]'
-                      : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
-                  }`}
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={practiceMode === 'read'}
+                    aria-label={modeReadLabel}
+                    title={modeReadLabel}
+                    onClick={() => {
+                      setPracticeMode('read');
+                      setRevealedWordIds(new Set());
+                    }}
+                    className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                      practiceMode === 'read'
+                        ? 'bg-[#111111]/75 dark:bg-[#f2f2f2]/80 text-white dark:text-[#111111]'
+                        : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={practiceMode === 'memorize'}
+                    aria-label={modeMemorizeLabel}
+                    title={modeMemorizeLabel}
+                    onClick={() => {
+                      setPracticeMode('memorize');
+                      if (hideMode === 'none') setHideMode('lines');
+                      setRevealedWordIds(new Set());
+                    }}
+                    className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                      practiceMode === 'memorize'
+                        ? 'bg-[#0d4e38]/82 dark:bg-[#55e6a5]/82 text-white dark:text-[#06291b]'
+                        : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
+                    }`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {practiceMode === 'memorize' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleHintNextWord}
+                      aria-label={
+                        language === 'ug'
+                          ? 'كېيىنكى سۆزنى كۆرۈش'
+                          : language === 'ar'
+                            ? 'معاينة الكلمة التالية'
+                            : language === 'en'
+                              ? 'Peek next word'
+                              : 'Sonraki kelimeyi önizle'
+                      }
+                      title={
+                        language === 'ug'
+                          ? 'كېيىنكى سۆزنى كۆرۈش'
+                          : language === 'ar'
+                            ? 'معاينة الكلمة التالية'
+                            : language === 'en'
+                              ? 'Peek next word'
+                              : 'Sonraki kelimeyi önizle'
+                      }
+                      className="pointer-events-auto w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/45 hover:bg-[#ffffff]/70 dark:bg-[#1a1a1a]/45 dark:hover:bg-[#1a1a1a]/70 border-black/10 dark:border-white/15 text-[#059669] dark:text-[#55e6a5]"
+                    >
+                      <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleHintNextAyah}
+                      aria-label={
+                        language === 'ug'
+                          ? 'كېيىنكى ئايەتنى كۆرۈش'
+                          : language === 'ar'
+                            ? 'معاينة الآية التالية'
+                            : language === 'en'
+                              ? 'Peek next ayah'
+                              : 'Sonraki ayeti önizle'
+                      }
+                      title={
+                        language === 'ug'
+                          ? 'كېيىنكى ئايەتنى كۆرۈش'
+                          : language === 'ar'
+                            ? 'معاينة الآية التالية'
+                            : language === 'en'
+                              ? 'Peek next ayah'
+                              : 'Sonraki ayeti önizle'
+                      }
+                      className="pointer-events-auto w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/45 hover:bg-[#ffffff]/70 dark:bg-[#1a1a1a]/45 dark:hover:bg-[#1a1a1a]/70 border-black/10 dark:border-white/15 text-[#059669] dark:text-[#55e6a5]"
+                    >
+                      <ChevronsLeft className="w-4 h-4 stroke-[2.2]" />
+                    </button>
+                  </>
+                )}
               </div>
 
-              {/* Right: Translucent Tajweed shortcut + Listen + Live Mic icons */}
-              <div className="flex items-center gap-2 shrink-0">
+              {/* Right: Page Mistakes + Tajweed shortcut + Listen + Live Mic icons */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(() => {
+                  const liveCount = result?.mistakes.length ?? 0;
+                  const savedOpenCount = userState.savedMistakes.filter(
+                    (m) => m.page === activeDisplayPage && !m.resolved,
+                  ).length;
+                  const badgeCount = liveCount + savedOpenCount;
+                  const label =
+                    language === 'ug'
+                      ? 'بۇ بەتتىكى خاتالىقلار'
+                      : language === 'ar'
+                        ? 'أخطاء هذه الصفحة'
+                        : language === 'en'
+                          ? 'Page mistakes'
+                          : 'Bu sayfadaki hatalar';
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setPageMistakesOpen(true)}
+                      aria-label={label}
+                      title={label}
+                      className={`pointer-events-auto relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border ${
+                        badgeCount > 0
+                          ? 'bg-[#ef4444]/18 hover:bg-[#ef4444]/28 dark:bg-[#ef4444]/25 border-[#ef4444]/40 text-[#dc2626] dark:text-[#fca5a5]'
+                          : 'bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#374151]/85 dark:text-[#e4e4e7]/85'
+                      }`}
+                    >
+                      <AlertTriangle className="w-4 h-4 stroke-[2]" />
+                      {badgeCount > 0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#ef4444] text-white text-[9.5px] font-bold flex items-center justify-center leading-none shadow-sm">
+                          {badgeCount > 99 ? '99+' : badgeCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => handleSelectSection('tajweed')}
@@ -2070,6 +2301,11 @@ export default function App() {
         onCancelDownload={handleCancelDownload}
         onClearOfflineCache={handleClearOfflineCache}
         onClearAllRecitationHistory={handleClearAllRecitationHistory}
+        onReplaySplash={() => {
+          setSettingsOpen(false);
+          setSplashPreview(true);
+          setShowSplash(true);
+        }}
       />
 
       <ReciterManagerModal
@@ -2102,8 +2338,51 @@ export default function App() {
         onStartFromAyah={handleStartFromAyah}
       />
 
+      <PageMemorizeSheet
+        open={pageMistakesOpen}
+        onClose={() => setPageMistakesOpen(false)}
+        language={language}
+        activePage={activeDisplayPage}
+        pageData={recitationPageData}
+        result={result}
+        savedMistakes={userState.savedMistakes}
+        practiceMode={practiceMode}
+        hideMode={hideMode}
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
+        onToggleMemorizeMode={(enabled) => {
+          setPracticeMode(enabled ? 'memorize' : 'read');
+          if (enabled && hideMode === 'none') setHideMode('lines');
+          if (!enabled) setRevealedWordIds(new Set());
+        }}
+        onChangeHideMode={(mode) => {
+          setHideMode(mode);
+          if (mode === 'none') {
+            setPracticeMode('read');
+          } else {
+            setPracticeMode('memorize');
+          }
+          setRevealedWordIds(new Set());
+        }}
+        onHintNextWord={handleHintNextWord}
+        onHintNextAyah={handleHintNextAyah}
+        onRevealAll={handleRevealAll}
+        onHideAll={handleHideAll}
+        onHearWord={handleVoiceCorrectWord}
+        onStartFromAyah={handleStartFromAyah}
+        onToggleMistakeResolved={handleToggleMistakeResolved}
+      />
+
       {showSplash && (
-        <OpeningBookSplash onDone={() => setShowSplash(false)} title={t.brand} />
+        <OpeningBookSplash
+          previewMode={splashPreview}
+          language={language}
+          onDone={() => {
+            setShowSplash(false);
+            setSplashPreview(false);
+          }}
+          title={t.brand}
+        />
       )}
     </div>
   );

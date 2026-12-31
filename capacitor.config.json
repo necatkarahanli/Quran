@@ -4,9 +4,16 @@
   "webDir": "dist",
   "android": {
     "allowMixedContent": true,
-    "backgroundColor": "#02190f"
+    "backgroundColor": "#0f3a43"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#0f3a43",
+    "scheme": "Kuranim",
+    "limitsNavigationsToAppBoundDomains": false
   },
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
   }
 }

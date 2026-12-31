@@ -82,7 +82,7 @@ jobs:
 
           pre_dir = Path("public/android-icons")
           res_dir = Path("android/app/src/main/res")
-          bg_color = "#02190f"
+          bg_color = "#144d4a"
           bg_file = pre_dir / "bg_color.txt"
           if bg_file.exists():
               val = bg_file.read_text(encoding="utf-8").strip()

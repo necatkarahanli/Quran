@@ -1,0 +1,86 @@
+name: Build iOS App (iPhone & iPad)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build offline-first web bundle (all 604 Mushaf pages & fonts)
+        run: npm run build
+
+      - name: Install Capacitor iOS toolchain
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+
+      - name: Initialize iOS project if missing
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+
+      - name: Apply Kur'an'ım app icon & microphone permissions to iOS project
+        run: |
+          python3 - <<'PY'
+          import plistlib, shutil
+          from pathlib import Path
+
+          plist_path = Path("ios/App/App/Info.plist")
+          if plist_path.exists():
+              with plist_path.open("rb") as f:
+                  data = plistlib.load(f)
+              data["NSMicrophoneUsageDescription"] = "Kur'an okuma ve ezber takibi için mikrofon erişimi gereklidir."
+              data["NSSpeechRecognitionUsageDescription"] = "Arapça tilavetinizi anlık takip edebilmek için ses tanıma izni gereklidir."
+              data["UIRequiresFullScreen"] = False
+              with plist_path.open("wb") as f:
+                  plistlib.dump(data, f)
+
+          icon_src = Path("public/icons/icon-1024x1024.png")
+          icon_dst_dir = Path("ios/App/App/Assets.xcassets/AppIcon.appiconset")
+          if icon_src.exists() and icon_dst_dir.exists():
+              shutil.copyfile(icon_src, icon_dst_dir / "AppIcon-512@2x.png")
+          PY
+
+      - name: Sync dist/ bundle into Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Build unsigned iOS app & package .ipa (for AltStore/Sideloadly/Xcode signing)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -r ../../Kuranim-iOS-unsigned.ipa Payload
+
+      - name: Upload Kur'an'ım iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kuranim-iOS
+          path: Kuranim-iOS-unsigned.ipa
+          retention-days: 30

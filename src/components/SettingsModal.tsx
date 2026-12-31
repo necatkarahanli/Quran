@@ -115,6 +115,7 @@ interface SettingsModalProps {
   onCancelDownload: () => void;
   onClearOfflineCache: () => void;
   onClearAllRecitationHistory: () => void;
+  onReplaySplash?: () => void;
 }
 
 // Smooth Tarteel-style pill switch (mint #55e6a5 when ON, neutral gray when OFF)
@@ -268,6 +269,7 @@ export function SettingsModal({
   onCancelDownload,
   onClearOfflineCache,
   onClearAllRecitationHistory,
+  onReplaySplash,
 }: SettingsModalProps) {
   const [screen, setScreen] = useState<SettingsScreen>('root');
   const [deletedBanner, setDeletedBanner] = useState(false);
@@ -482,6 +484,18 @@ export function SettingsModal({
                   value={themeValueLabel}
                   onClick={() => setScreen('theme')}
                 />
+                {onReplaySplash && (
+                  <SettingsRow
+                    icon={<Play className="w-[18px] h-[18px]" />}
+                    label={pick(
+                      'Giriş Animasyonunu İzle',
+                      'كىرىش ئانىماتسىيەسىنى كۆرۈش',
+                      'مشاهدة حركة البداية',
+                      'Watch Opening Animation',
+                    )}
+                    onClick={onReplaySplash}
+                  />
+                )}
               </GroupSection>
 
               <GroupSection title={pick('Bildirimler', 'ئۇقتۇرۇشلار', 'الإشعارات', 'Notifications')}>
@@ -738,26 +752,44 @@ export function SettingsModal({
               </div>
 
               <GroupSection
-                title={
-                  isIOS
-                    ? pick('iPhone / iPad (Safari)', 'iPhone / iPad (Safari)', 'آيفون / آيباد (Safari)', 'iPhone / iPad (Safari)')
-                    : pick('Android (Chrome)', 'Android (Chrome)', 'أندرويد (Chrome)', 'Android (Chrome)')
-                }
+                title={pick(
+                  'iOS / iPadOS (iPhone & iPad · Safari)',
+                  'iOS / iPadOS (iPhone & iPad · Safari)',
+                  'iOS / iPadOS (آيفون وآيباد · Safari)',
+                  'iOS / iPadOS (iPhone & iPad · Safari)',
+                )}
               >
-                <div className="px-4 py-3.5 text-[14px] text-[#333338] dark:text-[#d4d4d8] space-y-2.5 leading-relaxed">
-                  {isIOS ? (
-                    <>
-                      <p>1. {pick('Alt çubuktaki Paylaş (↑) simgesine dokunun.', 'ئاستىدىكى ھەمبەھىرلەش (↑) كۇنۇپكىسىنى بېسىڭ.', 'اضغط على زر المشاركة (↑) في الأسفل.', 'Tap the Share (↑) button in Safari.')}</p>
-                      <p>2. {pick('Listede "Ana Ekrana Ekle" seçeneğini seçin.', '"باش ئېكرانغا قوشۇش" نى تاللاڭ.', 'اختر "إضافة إلى الشاشة الرئيسية".', 'Scroll and tap "Add to Home Screen".')}</p>
-                      <p>3. {pick('Sağ üstten "Ekle"ye basın. Artık tam ekran uygulama olarak açılır.', '"قوشۇش" نى بېسىڭ.', 'اضغط على "إضافة" ليفتح كتطبيق مستقل.', 'Tap "Add" to launch full-screen like a native app.')}</p>
-                    </>
-                  ) : (
-                    <>
-                      <p>1. {pick('Tarayıcının sağ üst köşesindeki ⋮ menüye dokunun.', 'ئوڭ ئۈستىدىكى ⋮ تىزىملىكنى بېسىڭ.', 'اضغط على قائمة ⋮ في أعلى المتصفح.', 'Tap the ⋮ menu in the top corner of Chrome.')}</p>
-                      <p>2. {pick('"Uygulamayı yükle" veya "Ana ekrana ekle" seçeneğine dokunun.', '"ئەپنى قاچىلاش" ياكى "باش ئېكرانغا قوشۇش" نى بېسىڭ.', 'اضغط على "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".', 'Tap "Install app" or "Add to Home screen".')}</p>
-                      <p>3. {pick('Kur’an’ım simgesi ana ekrana gelir ve tarayıcı olmadan açılır.', 'ئەپ سىنبەلگىسى باش ئېكرانغا چىقىدۇ.', 'ستظهر أيقونة التطبيق ويعمل بملء الشاشة.', 'Open the icon from your home screen with no browser bar.')}</p>
-                    </>
-                  )}
+                <div className="px-4 py-3 text-[13.5px] text-[#333338] dark:text-[#d4d4d8] space-y-2 leading-relaxed">
+                  <p>1. {pick('Paylaş (↑) simgesine dokunun.', 'ھەمبەھىرلەش (↑) كۇنۇپكىسىنى بېسىڭ.', 'اضغط على زر المشاركة (↑).', 'Tap the Share (↑) button in Safari.')}</p>
+                  <p>2. {pick('"Ana Ekrana Ekle" → "Ekle" seçin.', '"باش ئېكرانغا قوشۇش" → "قوشۇش" نى بېسىڭ.', 'اختر "إضافة إلى الشاشة الرئيسية" ثم "إضافة".', 'Select "Add to Home Screen" → "Add".')}</p>
+                </div>
+              </GroupSection>
+
+              <GroupSection
+                title={pick(
+                  'Android / Tablet (Chrome & Edge)',
+                  'Android / Tablet (Chrome & Edge)',
+                  'أندرويد / أجهزة لوحية (Chrome & Edge)',
+                  'Android / Tablet (Chrome & Edge)',
+                )}
+              >
+                <div className="px-4 py-3 text-[13.5px] text-[#333338] dark:text-[#d4d4d8] space-y-2 leading-relaxed">
+                  <p>1. {pick('Sağ üstteki ⋮ menüye dokunun.', 'ئوڭ ئۈستىدىكى ⋮ تىزىملىكنى بېسىڭ.', 'اضغط على قائمة ⋮ في الأعلى.', 'Tap the ⋮ menu in the top corner.')}</p>
+                  <p>2. {pick('"Uygulamayı yükle" veya "Ana ekrana ekle"ye dokunun.', '"ئەپنى قاچىلاش" ياكى "باش ئېكرانغا قوشۇش" نى بېسىڭ.', 'اضغط على "تثبيت التطبيق".', 'Tap "Install app" or "Add to Home screen".')}</p>
+                </div>
+              </GroupSection>
+
+              <GroupSection
+                title={pick(
+                  'Windows / macOS / Linux (Laptop & Masaüstü)',
+                  'Windows / macOS / Linux (كومپيۇتېر)',
+                  'Windows / macOS / Linux (حاسوب)',
+                  'Windows / macOS / Linux (Laptop & Desktop)',
+                )}
+              >
+                <div className="px-4 py-3 text-[13.5px] text-[#333338] dark:text-[#d4d4d8] space-y-2 leading-relaxed">
+                  <p>1. {pick('Chrome / Edge adres çubuğundaki yükle simgesine tıklayın (veya Safari macOS: Dosya → Dock\'a Ekle).', 'تور كۆرگۈچ ئادرېس سىزىقىدىكى قاچىلاش سىنبەلگىسىنى بېسىڭ.', 'اضغط على أيقونة التثبيت في شريط العنوان (أو Safari: إضافة إلى Dock).', 'Click the Install icon in the address bar (or Safari macOS: File → Add to Dock).')}</p>
+                  <p>2. {pick('GitHub Actions üzerinden yerel paketler hazır: Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk) ve iOS (.ipa).', 'يەرلىك بولاقلار تەييار: Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk) ۋە iOS (.ipa).', 'حزم التثبيت جاهزة عبر GitHub Actions: Windows (.exe) وmacOS (.dmg/.zip) وLinux (.AppImage/.deb) وAndroid (.apk) وiOS (.ipa).', 'Native packages are configured via GitHub Actions: Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa).')}</p>
                 </div>
               </GroupSection>
             </>
@@ -1185,6 +1217,17 @@ export function SettingsModal({
                     checked={settings.autoVoiceCorrect}
                     onChange={(val) => onUpdateSettings({ autoVoiceCorrect: val })}
                     label={t.settingsSheet.autoVoiceLabel}
+                  />
+                }
+              />
+              <SettingsRow
+                icon={<Highlighter className="w-5 h-5" />}
+                label={pick('Hareke hataları', 'ھەرىكە خاتالىقلىرى', 'أخطاء الحركات', 'Vowel (harakat) errors')}
+                rightSlot={
+                  <MintToggle
+                    checked={Boolean(settings.detectHarakatErrors)}
+                    onChange={(val) => onUpdateSettings({ detectHarakatErrors: val })}
+                    label={pick('Hareke hataları', 'ھەرىكە خاتالىقلىرى', 'أخطاء الحركات', 'Vowel (harakat) errors')}
                   />
                 }
               />

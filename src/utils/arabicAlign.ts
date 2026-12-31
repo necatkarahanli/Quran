@@ -130,7 +130,28 @@ export interface AlignOptions {
   strictHifz?: boolean;
   waqfTolerance?: boolean;
   tajweedStrict?: boolean; // true = 80% strict letter matching, false = 50% forgiving phonetic matching
+  detectHarakatErrors?: boolean; // true = flag vocalized harakat differences when spoken text includes diacritics
   startFromWordId?: string | null;
+  /** Words that already failed 3+ times: keep colored RED and continue tracking past them. */
+  bypassedWrongWords?: Record<string, string>;
+}
+
+const HARAKAT_REGEX = /[\u064E\u064F\u0650\u0651\u0652]/g;
+
+function extractCoreHarakat(raw: string): string {
+  return (raw.match(HARAKAT_REGEX) ?? []).join('');
+}
+
+/**
+ * Returns true ONLY when the spoken token actually contains Arabic vowel marks
+ * and clearly differs in vocalization from the expected Quranic word.
+ */
+export function hasHarakatMismatch(expectedRaw: string, spokenRaw: string): boolean {
+  const spkMarks = extractCoreHarakat(spokenRaw);
+  if (spkMarks.length === 0) return false;
+  const expMarks = extractCoreHarakat(expectedRaw);
+  if (expMarks.length === 0) return false;
+  return spkMarks[0] !== expMarks[0] && expMarks !== spkMarks;
 }
 
 // Phonetic skeleton maps acoustically close Arabic letters (e.g. from ASR drift) for standard 50% mode
@@ -451,20 +472,28 @@ export function alignRecitation(
 
 export interface LivePrefixState {
   result: RecitationResult;
-  /** Number of consecutive words verified green from the start of the page/ayah. */
+  /** Number of consecutive words verified (green or bypassed red) from the start of the page/ayah. */
   lockedCursor: number;
   /** Word ID where tracking stopped because of a mismatch (null if no current error). */
   stoppedAtWordId: string | null;
-  /** Whether the user has correctly recited every single word in the target scope. */
+  /** Number of consecutive wrong spoken tokens heard at the stopped frontier word. */
+  wrongTokensAtFrontier: number;
+  /** True if the user already started reading the next word(s) correctly after failing the frontier word. */
+  continuedAfterWrong: boolean;
+  /** Spoken wrong text recorded at the stopped frontier word. */
+  stoppedWrongSpoken: string;
+  /** Words automatically marked red and bypassed during this pass (e.g., 3+ failed attempts before continuing). */
+  autoBypassedWords: Record<string, string>;
+  /** Whether the user has finished reciting through the end of the target scope. */
   allCompleted: boolean;
 }
 
 /**
  * Tarteel-style sequential real-time tracker:
  * - Colors each expected word GREEN one-by-one as soon as the user reads it accurately.
- * - The instant a spoken word does not match the current expected word, marks THAT word RED
- *   and STOPS right there — leaving all following unread words untouched (never yellow/skipped!).
- * - When the user repeats/corrects the red word, it flips GREEN and tracking smoothly resumes!
+ * - On the 1st/2nd/3rd mistake on a word, marks THAT word RED and holds so the user can correct it.
+ * - If the user fails that word 3 times (or repeats 3 wrong attempts) and keeps reading the next words
+ *   correctly, keeps the missed word RED and seamlessly continues tracking the remaining words!
  */
 export function alignLivePrefix(
   page: number,
@@ -499,6 +528,7 @@ export function alignLivePrefix(
 
   const expNorms = expectedWords.map((w) => normalizeArabicWord(w.text));
   const spkNorms = spokenTokens.map((t) => normalizeArabicWord(t));
+  const bypassed = options?.bypassedWrongWords ?? {};
 
   // Anchor live tracking cleanly at the user-selected starting word/ayah when provided!
   let startOffset = 0;
@@ -528,29 +558,59 @@ export function alignLivePrefix(
   let cursor = Math.max(startOffset, Math.min(expectedWords.length, prevLockedCursor));
   let stoppedAtIdx: number | null = null;
   let wrongSpoken = '';
+  let wrongTokensAtFrontier = 0;
+  let continuedAfterWrong = false;
+  const markedWrong = new Map<string, { word: QuranWord; spoken: string; status: 'wrong' | 'skipped' }>();
+  const extraItems: MistakeItem[] = [];
+  const autoBypassedWords: Record<string, string> = {};
 
-  // Walk sequentially from startOffset: every match locks forward.
-  // Once we pass prevLockedCursor, a mismatch stops tracking RIGHT THERE.
-  // If user made an error earlier and then repeats the right word later in the transcript,
-  // allow recovery by scanning remaining spoken tokens for an exact match to expectedWords[cursor].
   let si = 0;
   let matchCursor = startOffset;
 
   while (matchCursor < expectedWords.length && si < spkNorms.length) {
+    const ew = expectedWords[matchCursor];
     const expNorm = expNorms[matchCursor];
     const spkNorm = spkNorms[si];
 
-    if (isExactOrAcceptedMatch(expNorm, spkNorm, options)) {
+    // Words that were already failed 3 times stay RED and let tracking continue smoothly past them!
+    if (Object.prototype.hasOwnProperty.call(bypassed, ew.id)) {
+      markedWrong.set(ew.id, { word: ew, spoken: bypassed[ew.id] || spkNorm, status: 'wrong' });
+      // Consume wrong spoken token(s) belonging to this bypassed word without eating the next word's match
+      let advancedSpk = 0;
+      const nextExpNorm = expNorms[matchCursor + 1];
+      while (
+        si < spkNorms.length &&
+        advancedSpk < 3 &&
+        (!nextExpNorm || !isExactOrAcceptedMatch(nextExpNorm, spkNorms[si], options))
+      ) {
+        si++;
+        advancedSpk++;
+      }
+      matchCursor++;
+      if (matchCursor > cursor) cursor = matchCursor;
+      stoppedAtIdx = null;
+      wrongSpoken = '';
+      wrongTokensAtFrontier = 0;
+      continuedAfterWrong = false;
+      continue;
+    }
+
+    const harakatWrong =
+      Boolean(options?.detectHarakatErrors) && hasHarakatMismatch(ew.text, spokenTokens[si] ?? '');
+
+    if (isExactOrAcceptedMatch(expNorm, spkNorm, options) && !harakatWrong) {
       matchCursor++;
       si++;
       if (matchCursor > cursor) cursor = matchCursor;
       stoppedAtIdx = null;
       wrongSpoken = '';
+      wrongTokensAtFrontier = 0;
+      continuedAfterWrong = false;
       continue;
     }
 
-    // If this word was ALREADY locked green earlier (user is repeating/stuttering or ASR shifted slightly),
-    // consume the spoken token without revoking already-green progress.
+    // If this word was ALREADY locked earlier (repeating/stuttering or slight ASR shift),
+    // consume the spoken token without revoking already-locked progress.
     if (matchCursor < cursor) {
       si++;
       continue;
@@ -569,8 +629,7 @@ export function alignLivePrefix(
       break;
     }
 
-    // Stop tracking RIGHT AT this word and mark it RED.
-    // Check if the user already corrected this exact word in a subsequent spoken token.
+    // First check if the user repeated/corrected this exact word in a subsequent spoken token.
     let recoveredAt = -1;
     for (let look = si + 1; look < spkNorms.length; look++) {
       if (isExactOrAcceptedMatch(expNorm, spkNorms[look], options)) {
@@ -580,41 +639,166 @@ export function alignLivePrefix(
     }
 
     if (recoveredAt >= 0) {
+      // Record any stray extra word(s) spoken between expected words before self-correction
+      for (let ex = si; ex < recoveredAt; ex++) {
+        extraItems.push({
+          id: `live-extra-${matchCursor}-${ex}`,
+          status: 'extra',
+          expectedText: '',
+          spokenText: spokenTokens[ex] ?? '',
+          surahNumber: ew.surahNumber,
+          ayahNumberInSurah: ew.ayahNumberInSurah,
+          wordIndex: ew.wordIndex,
+          globalIndex: ew.globalIndex,
+          ayahContext: ayahTextMap.get(`${ew.surahNumber}:${ew.ayahNumberInSurah}`) ?? ew.text,
+        });
+      }
       // User repeated/corrected the mistaken word — flip it green and keep going!
       matchCursor++;
       cursor = Math.max(cursor, matchCursor);
       si = recoveredAt + 1;
       stoppedAtIdx = null;
       wrongSpoken = '';
+      wrongTokensAtFrontier = 0;
+      continuedAfterWrong = false;
+      continue;
+    }
+
+    // Pure skip detection: user omitted 1 word cleanly and read the next 2 expected words accurately
+    if (
+      matchCursor + 2 < expectedWords.length &&
+      si + 1 < spkNorms.length &&
+      isExactOrAcceptedMatch(expNorms[matchCursor + 1], spkNorms[si], options) &&
+      isExactOrAcceptedMatch(expNorms[matchCursor + 2], spkNorms[si + 1], options)
+    ) {
+      markedWrong.set(ew.id, { word: ew, spoken: '', status: 'skipped' });
+      matchCursor++;
+      cursor = Math.max(cursor, matchCursor);
+      stoppedAtIdx = null;
+      wrongSpoken = '';
+      wrongTokensAtFrontier = 0;
+      continuedAfterWrong = false;
+      continue;
+    }
+
+    // Count wrong tokens spoken after the frontier and check if the user continued reciting
+    // the upcoming expected word(s) accurately.
+    const remainingWrongCount = spkNorms.length - si;
+    let continuationMatchAt = -1;
+    let continuationWordOffset = -1;
+
+    // Look ahead up to 3 expected words (allows skipping a single missed word OR a short phrase
+    // when the user tried 3+ times and moved on with the rest of the verse accurately).
+    for (let expOff = 1; expOff <= 3 && matchCursor + expOff < expectedWords.length; expOff++) {
+      const target1 = expNorms[matchCursor + expOff];
+      const target2 = expNorms[matchCursor + expOff + 1];
+      for (let look = si + 1; look < spkNorms.length; look++) {
+        if (!isExactOrAcceptedMatch(target1, spkNorms[look], options)) continue;
+        // Require a 2-word confirmation when further ahead (or near end-of-page 1-word confirmation)
+        const confirmed =
+          !target2 ||
+          (look + 1 < spkNorms.length &&
+            isExactOrAcceptedMatch(target2, spkNorms[look + 1], options));
+        if (confirmed) {
+          continuationMatchAt = look;
+          continuationWordOffset = expOff;
+          break;
+        }
+      }
+      if (continuationMatchAt >= 0) break;
+    }
+
+    // Auto-bypass immediately inside a single continuous stream if the user already made
+    // 3+ distinct wrong attempts and then kept reading the next word(s) accurately!
+    if (continuationMatchAt >= 0 && continuationMatchAt - si >= 3) {
+      for (let skip = 0; skip < continuationWordOffset; skip++) {
+        const missedWord = expectedWords[matchCursor + skip];
+        const sampleSpoken = spokenTokens[si + Math.min(skip, continuationMatchAt - si - 1)] || spokenTokens[si];
+        markedWrong.set(missedWord.id, { word: missedWord, spoken: sampleSpoken, status: 'wrong' });
+        autoBypassedWords[missedWord.id] = sampleSpoken;
+      }
+      matchCursor += continuationWordOffset;
+      cursor = Math.max(cursor, matchCursor);
+      si = continuationMatchAt;
+      stoppedAtIdx = null;
+      wrongSpoken = '';
+      wrongTokensAtFrontier = 0;
+      continuedAfterWrong = false;
       continue;
     }
 
     stoppedAtIdx = matchCursor;
     wrongSpoken = spokenTokens[si];
+    wrongTokensAtFrontier =
+      continuationMatchAt >= 0 ? continuationMatchAt - si : remainingWrongCount;
+    continuedAfterWrong = continuationMatchAt >= 0;
     break;
+  }
+
+  // Also ensure any previously bypassed words before `cursor` stay marked RED in alignments
+  for (let i = startOffset; i < cursor && i < expectedWords.length; i++) {
+    const ew = expectedWords[i];
+    if (!markedWrong.has(ew.id) && Object.prototype.hasOwnProperty.call(bypassed, ew.id)) {
+      markedWrong.set(ew.id, { word: ew, spoken: bypassed[ew.id], status: 'wrong' });
+    }
   }
 
   const alignments: WordAlignment[] = [];
   const mistakes: MistakeItem[] = [];
+  let correctCount = 0;
+  let wrongCount = 0;
+  let skippedCount = 0;
 
   for (let i = startOffset; i < cursor && i < expectedWords.length; i++) {
     const ew = expectedWords[i];
-    alignments.push({
-      expectedWordId: ew.id,
-      expectedText: ew.text,
-      spokenText: ew.text,
-      status: 'correct',
-      surahNumber: ew.surahNumber,
-      ayahNumberInSurah: ew.ayahNumberInSurah,
-      wordIndex: ew.wordIndex,
-      globalIndex: ew.globalIndex,
-    });
+    const wrongEntry = markedWrong.get(ew.id);
+    if (wrongEntry) {
+      if (wrongEntry.status === 'skipped') {
+        skippedCount++;
+      } else {
+        wrongCount++;
+      }
+      alignments.push({
+        expectedWordId: ew.id,
+        expectedText: ew.text,
+        spokenText: wrongEntry.spoken,
+        status: wrongEntry.status,
+        surahNumber: ew.surahNumber,
+        ayahNumberInSurah: ew.ayahNumberInSurah,
+        wordIndex: ew.wordIndex,
+        globalIndex: ew.globalIndex,
+      });
+      mistakes.push({
+        id: `live-${ew.id}`,
+        status: wrongEntry.status,
+        expectedText: ew.text,
+        spokenText: wrongEntry.spoken,
+        surahNumber: ew.surahNumber,
+        ayahNumberInSurah: ew.ayahNumberInSurah,
+        wordIndex: ew.wordIndex,
+        globalIndex: ew.globalIndex,
+        ayahContext: ayahTextMap.get(`${ew.surahNumber}:${ew.ayahNumberInSurah}`) ?? ew.text,
+      });
+    } else {
+      correctCount++;
+      alignments.push({
+        expectedWordId: ew.id,
+        expectedText: ew.text,
+        spokenText: ew.text,
+        status: 'correct',
+        surahNumber: ew.surahNumber,
+        ayahNumberInSurah: ew.ayahNumberInSurah,
+        wordIndex: ew.wordIndex,
+        globalIndex: ew.globalIndex,
+      });
+    }
   }
 
   let stoppedAtWordId: string | null = null;
   if (stoppedAtIdx !== null && expectedWords[stoppedAtIdx]) {
     const ew = expectedWords[stoppedAtIdx];
     stoppedAtWordId = ew.id;
+    wrongCount++;
     alignments.push({
       expectedWordId: ew.id,
       expectedText: ew.text,
@@ -638,15 +822,22 @@ export function alignLivePrefix(
     });
   }
 
+  for (const extra of extraItems) {
+    mistakes.push(extra);
+  }
+
   const totalExpected = Math.max(0, expectedWords.length - startOffset);
-  const correctCount = Math.max(0, Math.min(cursor, expectedWords.length) - startOffset);
   const accuracy =
     totalExpected > 0 ? Math.max(0, Math.round((correctCount / totalExpected) * 100)) : 0;
 
   return {
     lockedCursor: Math.min(cursor, expectedWords.length),
     stoppedAtWordId,
-    allCompleted: totalExpected > 0 && correctCount >= totalExpected,
+    wrongTokensAtFrontier,
+    continuedAfterWrong,
+    stoppedWrongSpoken: wrongSpoken,
+    autoBypassedWords,
+    allCompleted: totalExpected > 0 && cursor >= expectedWords.length && !stoppedAtWordId,
     result: {
       page,
       ayahFilter,
@@ -655,9 +846,9 @@ export function alignLivePrefix(
       accuracy,
       totalExpected,
       correctCount,
-      wrongCount: stoppedAtWordId ? 1 : 0,
-      skippedCount: 0,
-      extraCount: 0,
+      wrongCount,
+      skippedCount,
+      extraCount: extraItems.length,
       alignments,
       mistakes,
       engineUsed: 'offline-speech',

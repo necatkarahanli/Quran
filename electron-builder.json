@@ -34,8 +34,18 @@
     "artifactName": "Kuranim-Windows-Portable-${version}.${ext}"
   },
   "mac": {
+    "target": [
+      { "target": "dmg", "arch": ["arm64", "x64"] },
+      { "target": "zip", "arch": ["arm64", "x64"] }
+    ],
     "icon": "build/icon.png",
-    "category": "public.app-category.education"
+    "category": "public.app-category.education",
+    "hardenedRuntime": false,
+    "identity": null
+  },
+  "dmg": {
+    "title": "Kur'an'ım",
+    "artifactName": "Kuranim-macOS-${arch}-${version}.${ext}"
   },
   "linux": {
     "target": [
@@ -44,6 +54,7 @@
     ],
     "icon": "build/icons",
     "category": "Education",
-    "maintainer": "Kur'an'ım <support@kuranim.local>"
+    "maintainer": "Kur'an'ım <support@kuranim.local>",
+    "artifactName": "Kuranim-Linux-${arch}-${version}.${ext}"
   }
 }

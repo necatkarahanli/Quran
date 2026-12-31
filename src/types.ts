@@ -180,6 +180,7 @@ export interface FeedbackSettings {
   examStrictMode: boolean;
   autoVoiceCorrect: boolean;
   tajweedStrictPass?: boolean; // false = >=50% standard pass, true = >=80% tajweed strict pass
+  detectHarakatErrors?: boolean; // flag harakat/diacritic mismatches when ASR supplies vocalized text
   recognitionEngine: RecognitionEngine;
   dailyGoalPages: number;
   reminderEnabled: boolean;

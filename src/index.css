@@ -199,6 +199,61 @@ html.dark .tarteel-float {
   50% { transform: scaleY(1); }
 }
 
+/* Cinematic Opening Mushaf Splash animations */
+@keyframes splash-lattice-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes splash-mote-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.5);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -110px, 0) scale(1.1);
+  }
+}
+
+@keyframes splash-title-shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+@keyframes splash-cover-sheen {
+  0% { transform: translateX(-140%) skewX(-20deg); opacity: 0; }
+  40% { opacity: 0.45; }
+  100% { transform: translateX(220%) skewX(-20deg); opacity: 0; }
+}
+
+.splash-lattice {
+  animation: splash-lattice-spin 90s linear infinite;
+}
+
+.splash-mote {
+  animation: splash-mote-rise 3.6s ease-out infinite;
+}
+
+.splash-gold-text {
+  background: linear-gradient(105deg, #d7b45c 0%, #fff4cf 38%, #55e6a5 52%, #e6c670 68%, #fff0c2 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: splash-title-shimmer 4.2s linear infinite;
+}
+
+.splash-sheen {
+  animation: splash-cover-sheen 1.4s ease-out 0.15s 1 both;
+}
+
 /* Custom subtle scrollbars for deck panels */
 .quiet-scroll::-webkit-scrollbar {
   width: 6px;

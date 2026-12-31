@@ -1,4 +1,4 @@
-name: Build Desktop Apps (Windows & Linux)
+name: Build Desktop Apps (Windows, macOS & Linux)
 
 on:
   workflow_dispatch:
@@ -41,6 +41,42 @@ jobs:
           name: Kuranim-Windows
           path: |
             release/*.exe
+          retention-days: 30
+
+  build-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build offline-first web bundle (all 604 Mushaf pages & fonts)
+        run: npm run build
+
+      - name: Install Electron desktop packager
+        run: npm install --no-save --legacy-peer-deps electron electron-builder
+
+      - name: Build macOS packages (.dmg & .zip for Apple Silicon + Intel)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac --arm64 --x64 --config electron-builder.json
+
+      - name: Upload macOS packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kuranim-macOS
+          path: |
+            release/*.dmg
+            release/*.zip
           retention-days: 30
 
   build-linux:
