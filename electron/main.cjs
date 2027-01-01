@@ -1,7 +1,11 @@
-const { app, BrowserWindow, session, shell } = require('electron');
+const { app, BrowserWindow, session, shell, systemPreferences } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+
+// Enable Chromium Web Speech API support flags in Electron desktop builds
+app.commandLine.appendSwitch('enable-features', 'WebSpeechAPI');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 
@@ -89,8 +93,8 @@ function createWindow(port) {
     : path.join(DIST_DIR, 'pwa-512x512.png');
 
   const win = new BrowserWindow({
-    width: 1120,
-    height: 780,
+    width: 1280,
+    height: 820,
     minWidth: 380,
     minHeight: 560,
     title: 'Quranim',
@@ -115,16 +119,35 @@ function createWindow(port) {
 }
 
 app.whenReady().then(async () => {
+  // On macOS, explicitly trigger system microphone access dialog when needed
+  if (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') {
+    try {
+      await systemPreferences.askForMediaAccess('microphone');
+    } catch {
+      // Ignore if denied or unavailable in headless environment
+    }
+  }
+
   // Automatically allow microphone access for Quran recitation & Taklit studio
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
-    if (permission === 'media' || permission === 'audioCapture' || permission === 'notifications') {
+    if (
+      permission === 'media' ||
+      permission === 'audioCapture' ||
+      permission === 'notifications' ||
+      permission === 'speech-recognition'
+    ) {
       return true;
     }
     return false;
   });
 
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    if (permission === 'media' || permission === 'audioCapture' || permission === 'notifications') {
+    if (
+      permission === 'media' ||
+      permission === 'audioCapture' ||
+      permission === 'notifications' ||
+      permission === 'speech-recognition'
+    ) {
       callback(true);
       return;
     }

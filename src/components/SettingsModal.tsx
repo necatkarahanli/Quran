@@ -47,6 +47,7 @@ import type {
   HideMode,
   Language,
   QuranFontId,
+  ReadingThemeId,
   ReciterId,
   ThemePreference,
   ViewMode,
@@ -89,6 +90,8 @@ interface SettingsModalProps {
   theme: 'light' | 'dark';
   themePreference: ThemePreference;
   onChangeThemePreference: (pref: ThemePreference) => void;
+  readingTheme: ReadingThemeId;
+  onChangeReadingTheme: (palette: ReadingThemeId) => void;
   isOnline: boolean;
   currentPage: number;
   currentJuz: number;
@@ -247,6 +250,8 @@ export function SettingsModal({
   theme,
   themePreference,
   onChangeThemePreference,
+  readingTheme,
+  onChangeReadingTheme,
   isOnline,
   currentPage,
   currentJuz,
@@ -1102,28 +1107,140 @@ export function SettingsModal({
 
           {/* THEME SUB-SCREEN */}
           {screen === 'theme' && (
-            <GroupSection title={pick('Görünüm Teması', 'كۆرۈنۈش تېمىسى', 'مظهر التطبيق', 'Theme Mode')}>
-              {(
-                [
-                  { id: 'auto' as ThemePreference, label: pick('Otomatik (Sistem)', 'ئاپتوماتىك (سىستېما)', 'تلقائي (النظام)', 'Automatic (System)'), icon: <Sun className="w-5 h-5" /> },
-                  { id: 'light' as ThemePreference, label: pick('Açık (Gündüz)', 'ئاق (كۈندۈز)', 'فاتح (نهاري)', 'Light'), icon: <Sun className="w-5 h-5" /> },
-                  { id: 'dark' as ThemePreference, label: pick('Koyu (Gece)', 'قارا (كېچە)', 'داكن (ليلي)', 'Dark'), icon: <Moon className="w-5 h-5" /> },
-                ]
-              ).map((opt) => {
-                const active = themePreference === opt.id;
-                return (
-                  <SettingsRow
-                    key={opt.id}
-                    icon={opt.icon}
-                    label={opt.label}
-                    rightSlot={
-                      active ? <Check className="w-5 h-5 text-[#149964] dark:text-[#55e6a5]" /> : null
-                    }
-                    onClick={() => onChangeThemePreference(opt.id)}
-                  />
-                );
-              })}
-            </GroupSection>
+            <div className="space-y-5">
+              <GroupSection title={pick('Görünüm Modu', 'كۆرۈنۈش ھالىتى', 'وضع المظهر', 'Theme Mode')}>
+                {(
+                  [
+                    { id: 'auto' as ThemePreference, label: pick('Otomatik (Sistem)', 'ئاپتوماتىك (سىستېما)', 'تلقائي (النظام)', 'Automatic (System)'), icon: <Sun className="w-5 h-5" /> },
+                    { id: 'light' as ThemePreference, label: pick('Açık (Gündüz)', 'ئاق (كۈندۈز)', 'فاتح (نهاري)', 'Light'), icon: <Sun className="w-5 h-5" /> },
+                    { id: 'dark' as ThemePreference, label: pick('Koyu (Gece)', 'قارا (كېچە)', 'داكن (ليلي)', 'Dark'), icon: <Moon className="w-5 h-5" /> },
+                  ]
+                ).map((opt) => {
+                  const active = themePreference === opt.id;
+                  return (
+                    <SettingsRow
+                      key={opt.id}
+                      icon={opt.icon}
+                      label={opt.label}
+                      rightSlot={
+                        active ? <Check className="w-5 h-5 text-[#149964] dark:text-[#55e6a5]" /> : null
+                      }
+                      onClick={() => onChangeThemePreference(opt.id)}
+                    />
+                  );
+                })}
+              </GroupSection>
+
+              <GroupSection
+                title={pick('Okuma Renk Paleti', 'ئوقۇش رەڭ لايىھەسى', 'ألوان القراءة المريحة', 'Reading Color Palette')}
+                note={pick(
+                  'Gözleri yormayan yumuşak Mushaf ve arayüz renkleri. Koyu paletler gece moduna otomatik geçer.',
+                  'كۆزنى چارچاتمايدىغان يۇمشاق مۇسھەپ ۋە كۆرۈنمە يۈز رەڭلىرى.',
+                  'ألوان هادئة مريحة للعين لصفحات المصحف والواجهة.',
+                  'Calm, eye-friendly paper and dark palettes applied across the Mushaf and interface.',
+                )}
+              >
+                <div className="p-3 grid grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'classic' as ReadingThemeId,
+                        name: pick('Saf Beyaz', 'ساپ ئاق', 'أبيض نقي', 'Classic White'),
+                        bg: '#ffffff',
+                        card: '#f5f6f7',
+                        ink: '#141414',
+                        accent: '#149964',
+                        isDark: false,
+                      },
+                      {
+                        id: 'sepia' as ReadingThemeId,
+                        name: pick('Mushaf Sepya', 'سېپىيا قەغەز', 'ورقي دافئ', 'Warm Sepia'),
+                        bg: '#f5ebd6',
+                        card: '#e9dcc0',
+                        ink: '#3a2d1b',
+                        accent: '#8a5a1b',
+                        isDark: false,
+                      },
+                      {
+                        id: 'sand' as ReadingThemeId,
+                        name: pick('Krem Kağıt', 'قايماق رەڭ', 'رملي هادئ', 'Soft Sand'),
+                        bg: '#efe7d8',
+                        card: '#e2d7c2',
+                        ink: '#2e261c',
+                        accent: '#7a5c32',
+                        isDark: false,
+                      },
+                      {
+                        id: 'sage' as ReadingThemeId,
+                        name: pick('Adaçayı Yeşili', 'يۇمشاق يېشىل', 'أخضر هادئ', 'Calm Sage'),
+                        bg: '#eaf2ec',
+                        card: '#d8e6dc',
+                        ink: '#1b2f24',
+                        accent: '#16754d',
+                        isDark: false,
+                      },
+                      {
+                        id: 'dusk' as ReadingThemeId,
+                        name: pick('Gece Lacivert', 'تۈن كۆك', 'كحلي ليلي', 'Night Dusk'),
+                        bg: '#131c28',
+                        card: '#1d2b3e',
+                        ink: '#e3ecf7',
+                        accent: '#55e6a5',
+                        isDark: true,
+                      },
+                      {
+                        id: 'charcoal' as ReadingThemeId,
+                        name: pick('Koyu Antrasit', 'قاراڭغۇ كۈلرەڭ', 'فحمي داكن', 'Deep Charcoal'),
+                        bg: '#161616',
+                        card: '#242424',
+                        ink: '#f3f3f3',
+                        accent: '#55e6a5',
+                        isDark: true,
+                      },
+                    ]
+                  ).map((p) => {
+                    const active = readingTheme === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => onChangeReadingTheme(p.id)}
+                        className={`group rounded-2xl border p-2.5 text-start transition-all cursor-pointer ${
+                          active
+                            ? 'border-[#149964] dark:border-[#55e6a5] ring-2 ring-[#55e6a5]/35 shadow-sm'
+                            : 'border-[#e5e7eb] dark:border-[#323236] hover:border-[#149964]/50'
+                        }`}
+                        style={{ backgroundColor: p.bg, color: p.ink }}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/15"
+                              style={{ backgroundColor: p.accent }}
+                            />
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/15"
+                              style={{ backgroundColor: p.card }}
+                            />
+                          </span>
+                          {active && (
+                            <span className="w-5 h-5 rounded-full bg-[#149964] text-white inline-flex items-center justify-center shrink-0">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </span>
+                          )}
+                        </div>
+                        <div dir="rtl" className="font-quran text-lg leading-none mb-1 opacity-95">
+                          بِسْمِ اللَّهِ
+                        </div>
+                        <div className="text-[12px] font-semibold leading-tight truncate">
+                          {p.name}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </GroupSection>
+            </div>
           )}
 
           {/* REMINDERS SUB-SCREEN */}

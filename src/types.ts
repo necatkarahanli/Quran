@@ -171,6 +171,8 @@ export interface HifzPlanState {
 
 export type ThemePreference = 'auto' | 'light' | 'dark';
 
+export type ReadingThemeId = 'classic' | 'sepia' | 'sand' | 'sage' | 'dusk' | 'charcoal';
+
 export interface FeedbackSettings {
   tajweedColors: boolean;
   highlightMistakeHistory: boolean;
@@ -203,6 +205,7 @@ export interface UserState {
   language: Language;
   theme: 'light' | 'dark';
   themePreference?: ThemePreference;
+  readingTheme?: ReadingThemeId;
   defaultViewMode?: ViewMode;
   lastPage: number;
   bookmarks: number[];

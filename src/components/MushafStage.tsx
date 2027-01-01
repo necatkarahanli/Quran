@@ -3,6 +3,8 @@ import {
   AlertCircle,
   BookOpenCheck,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   Languages,
   Mic,
@@ -459,6 +461,57 @@ export function MushafStage({
     }
   };
 
+  const lastWheelTurnRef = useRef<number>(0);
+
+  const handleDesktopWheelTurn = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!canSwipe) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.closest('[data-no-wheel-turn="true"]'))
+    ) {
+      return;
+    }
+
+    // Ignore wheel turning in scrollable text/word views so normal vertical scrolling still works
+    const isFixedPageView =
+      viewMode === 'medina' ||
+      viewMode === 'pakistani-html' ||
+      viewMode === 'indopak-original' ||
+      viewMode === 'indopak-clean' ||
+      viewMode === 'adaptive';
+    if (!isFixedPageView) return;
+
+    const now = Date.now();
+    if (now - lastWheelTurnRef.current < 280) return;
+
+    const absY = Math.abs(e.deltaY);
+    const absX = Math.abs(e.deltaX);
+
+    // Wheel down / swipe trackpad left => Next page (+1 in RTL Mushaf)
+    // Wheel up   / swipe trackpad right => Previous page (-1 in RTL Mushaf)
+    if (absY >= absX && absY >= 14) {
+      if (e.deltaY > 0 && canGoNext) {
+        lastWheelTurnRef.current = now;
+        onNextPage?.();
+      } else if (e.deltaY < 0 && canGoPrev) {
+        lastWheelTurnRef.current = now;
+        onPrevPage?.();
+      }
+    } else if (absX > absY && absX >= 18) {
+      if (e.deltaX < 0 && canGoNext) {
+        lastWheelTurnRef.current = now;
+        onNextPage?.();
+      } else if (e.deltaX > 0 && canGoPrev) {
+        lastWheelTurnRef.current = now;
+        onPrevPage?.();
+      }
+    }
+  };
+
   const cancelSwipe = () => {
     gestureRef.current.active = false;
     gestureRef.current.lockedAxis = 'none';
@@ -722,13 +775,14 @@ export function MushafStage({
           e.preventDefault();
         }
       }}
+      onWheel={handleDesktopWheelTurn}
       onClickCapture={(e) => {
         if (suppressNextClickRef.current) {
           e.preventDefault();
           e.stopPropagation();
         }
       }}
-      className={`relative mushaf-sheet flex flex-col touch-pan-y ${
+      className={`group/mushaf relative mushaf-sheet flex flex-col touch-pan-y ${
         immersionMode
           ? `w-full h-full flex-1 min-h-0 justify-center overflow-hidden rounded-none sm:rounded-[16px] border-0 sm:border sm:border-[#e5e7eb] dark:sm:border-[#262626] px-0.5 sm:px-2 ${
               showTajweedMarginKey && viewMode !== 'pakistani-html'
@@ -738,6 +792,59 @@ export function MushafStage({
           : 'mushaf-frame rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] px-3 sm:px-5 lg:px-6 pt-3 pb-4'
       }`}
     >
+      {/* Desktop single-click left/right edge zones & hover arrows (RTL Mushaf: left = next page, right = previous page) */}
+      {canSwipe && (
+        <>
+          <button
+            type="button"
+            disabled={!canGoNext}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (canGoNext) onNextPage?.();
+            }}
+            aria-label={t.actions.nextPage}
+            title={
+              language === 'ug'
+                ? 'كېيىنكى بەت (چېكىش ياكى چاقنى ئايلاندۇرۇش)'
+                : language === 'ar'
+                  ? 'الصفحة التالية'
+                  : language === 'en'
+                    ? 'Next page (click or scroll wheel)'
+                    : 'Sonraki sayfa (tıkla veya tekerleği çevir)'
+            }
+            className="hidden lg:flex items-center justify-center absolute left-0 top-12 bottom-14 w-11 z-20 rounded-r-2xl bg-transparent hover:bg-black/[0.035] dark:hover:bg-white/[0.04] disabled:opacity-0 disabled:pointer-events-none transition-colors cursor-pointer group/edge-next"
+          >
+            <span className="w-8 h-8 rounded-full bg-white/80 dark:bg-[#1f1f1f]/80 border border-black/10 dark:border-white/15 shadow-sm flex items-center justify-center text-[#1f2937] dark:text-[#f4f4f5] opacity-40 group-hover/mushaf:opacity-85 group-hover/edge-next:opacity-100 group-hover/edge-next:scale-110 transition-all backdrop-blur-sm">
+              <ChevronLeft className="w-4 h-4 stroke-[2.3]" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!canGoPrev}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (canGoPrev) onPrevPage?.();
+            }}
+            aria-label={t.actions.prevPage}
+            title={
+              language === 'ug'
+                ? 'ئالدىنقى بەت (چېكىش ياكى چاقنى ئايلاندۇرۇش)'
+                : language === 'ar'
+                  ? 'الصفحة السابقة'
+                  : language === 'en'
+                    ? 'Previous page (click or scroll wheel)'
+                    : 'Önceki sayfa (tıkla veya tekerleği çevir)'
+            }
+            className="hidden lg:flex items-center justify-center absolute right-0 top-12 bottom-14 w-11 z-20 rounded-l-2xl bg-transparent hover:bg-black/[0.035] dark:hover:bg-white/[0.04] disabled:opacity-0 disabled:pointer-events-none transition-colors cursor-pointer group/edge-prev"
+          >
+            <span className="w-8 h-8 rounded-full bg-white/80 dark:bg-[#1f1f1f]/80 border border-black/10 dark:border-white/15 shadow-sm flex items-center justify-center text-[#1f2937] dark:text-[#f4f4f5] opacity-40 group-hover/mushaf:opacity-85 group-hover/edge-prev:opacity-100 group-hover/edge-prev:scale-110 transition-all backdrop-blur-sm">
+              <ChevronRight className="w-4 h-4 stroke-[2.3]" />
+            </span>
+          </button>
+        </>
+      )}
+
       {/* Floating 3-second long-press circular progress ring */}
       {holdRing && (
         <div

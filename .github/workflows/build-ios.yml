@@ -46,7 +46,7 @@ jobs:
       - name: Apply Quranim app icon & microphone permissions to iOS project
         run: |
           python3 - <<'PY'
-          import plistlib, shutil
+          import json, plistlib, shutil
           from pathlib import Path
 
           plist_path = Path("ios/App/App/Info.plist")
@@ -56,6 +56,10 @@ jobs:
               data["NSMicrophoneUsageDescription"] = "Kur'an okuma ve ezber takibi için mikrofon erişimi gereklidir."
               data["NSSpeechRecognitionUsageDescription"] = "Arapça tilavetinizi anlık takip edebilmek için ses tanıma izni gereklidir."
               data["UIRequiresFullScreen"] = False
+              bg = data.get("UIBackgroundModes") or []
+              if "audio" not in bg:
+                  bg.append("audio")
+              data["UIBackgroundModes"] = bg
               with plist_path.open("wb") as f:
                   plistlib.dump(data, f)
 
@@ -63,20 +67,40 @@ jobs:
           icon_dst_dir = Path("ios/App/App/Assets.xcassets/AppIcon.appiconset")
           if icon_src.exists() and icon_dst_dir.exists():
               shutil.copyfile(icon_src, icon_dst_dir / "AppIcon-512@2x.png")
+              contents_path = icon_dst_dir / "Contents.json"
+              if not contents_path.exists():
+                  contents = {
+                      "images": [
+                          {
+                              "filename": "AppIcon-512@2x.png",
+                              "idiom": "universal",
+                              "platform": "ios",
+                              "size": "1024x1024",
+                          }
+                      ],
+                      "info": {"author": "xcode", "version": 1},
+                  }
+                  contents_path.write_text(json.dumps(contents, indent=2), encoding="utf-8")
           PY
 
       - name: Build unsigned iOS app & package .ipa (for AltStore/Sideloadly/Xcode signing)
         working-directory: ios/App
         run: |
+          if [ -d "App.xcworkspace" ]; then
+            TARGET_FLAG="-workspace App.xcworkspace"
+          else
+            TARGET_FLAG="-project App.xcodeproj"
+          fi
           xcodebuild \
-            -workspace App.xcworkspace \
+            $TARGET_FLAG \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_IDENTITY="" \
             clean build
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app

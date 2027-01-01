@@ -42,7 +42,13 @@
     "icon": "build/icon.png",
     "category": "public.app-category.education",
     "hardenedRuntime": false,
-    "identity": null
+    "entitlements": "build/entitlements.mac.plist",
+    "entitlementsInherit": "build/entitlements.mac.plist",
+    "identity": null,
+    "extendInfo": {
+      "NSMicrophoneUsageDescription": "Kur'an okuma ve ezber takibi için mikrofon erişimi gereklidir.",
+      "NSSpeechRecognitionUsageDescription": "Arapça tilavetinizi anlık takip edebilmek için ses tanıma izni gereklidir."
+    }
   },
   "dmg": {
     "title": "Quranim",

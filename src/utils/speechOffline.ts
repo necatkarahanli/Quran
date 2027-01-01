@@ -139,7 +139,12 @@ export function startOfflineArabicSpeech(handlers: {
     rec.onerror = (ev) => {
       const code = ev?.error ?? 'unknown';
       if (code === 'no-speech' || code === 'aborted') return; // Wait silently for speaker
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
+      if (
+        code === 'not-allowed' ||
+        code === 'service-not-allowed' ||
+        code === 'audio-capture' ||
+        code === 'network'
+      ) {
         userStopped = true;
       }
       handlers.onError(code);

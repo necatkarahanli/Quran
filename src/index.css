@@ -38,6 +38,62 @@
 
 :root {
   --active-quran-font: "Scheherazade New", "Amiri Quran", "Amiri", serif;
+  --rt-app-bg: #f5f6f7;
+  --rt-surface: #ffffff;
+  --rt-mushaf: #ffffff;
+  --rt-text: #141414;
+  --rt-border: #e5e7eb;
+}
+
+/* Eye-friendly reading palettes selectable from Settings */
+html[data-reading-theme="sepia"] {
+  --rt-app-bg: #eee3ca;
+  --rt-surface: #f8f0de;
+  --rt-mushaf: #f5ebd6;
+  --rt-text: #3a2d1b;
+  --rt-border: #ddd0b3;
+}
+
+html[data-reading-theme="sand"] {
+  --rt-app-bg: #e7dfd0;
+  --rt-surface: #f4eee3;
+  --rt-mushaf: #efe7d8;
+  --rt-text: #2e261c;
+  --rt-border: #d8ccb8;
+}
+
+html[data-reading-theme="sage"] {
+  --rt-app-bg: #dfeae2;
+  --rt-surface: #eff5f0;
+  --rt-mushaf: #eaf2ec;
+  --rt-text: #1b2f24;
+  --rt-border: #c8dacd;
+}
+
+html[data-reading-theme="dusk"],
+html.dark[data-reading-theme="dusk"] {
+  --rt-app-bg: #0f1722;
+  --rt-surface: #182231;
+  --rt-mushaf: #131c28;
+  --rt-text: #e3ecf7;
+  --rt-border: #253347;
+}
+
+html[data-reading-theme="charcoal"],
+html.dark[data-reading-theme="charcoal"] {
+  --rt-app-bg: #161616;
+  --rt-surface: #1f1f1f;
+  --rt-mushaf: #1b1b1b;
+  --rt-text: #f3f3f3;
+  --rt-border: #2e2e2e;
+}
+
+html.dark:not([data-reading-theme="dusk"]) {
+  --rt-app-bg: #161616;
+  --rt-surface: #1f1f1f;
+  --rt-mushaf: #1b1b1b;
+  --rt-text: #f3f3f3;
+  --rt-border: #2e2e2e;
 }
 
 .font-pakistani {
@@ -80,16 +136,16 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #ffffff;
-    color: #141414;
+    background-color: var(--rt-mushaf);
+    color: var(--rt-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
   html.dark {
-    background-color: #161616;
-    color: #f3f3f3;
+    background-color: var(--rt-app-bg);
+    color: var(--rt-text);
   }
 
   html[dir="rtl"] {
@@ -134,13 +190,60 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Authentic Tarteel flat Medina Mushaf surface — pure white in light, true deep charcoal in dark */
+/* Authentic Tarteel flat Medina Mushaf surface — tinted automatically by active reading theme */
 .mushaf-sheet {
-  background-color: #ffffff;
+  background-color: var(--rt-mushaf);
+  color: var(--rt-text);
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 html.dark .mushaf-sheet {
-  background-color: #1b1b1b;
+  background-color: var(--rt-mushaf);
+  color: var(--rt-text);
+}
+
+.reading-app-bg {
+  background-color: var(--rt-app-bg);
+  color: var(--rt-text);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.reading-mushaf-bg {
+  background-color: var(--rt-mushaf);
+  color: var(--rt-text);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.reading-surface-card {
+  background-color: var(--rt-surface);
+  border-color: var(--rt-border);
+  color: var(--rt-text);
+}
+
+/* Softly tint white/dark cards when a warm or eye-rest reading theme is active */
+html[data-reading-theme="sepia"] article,
+html[data-reading-theme="sepia"] aside > div,
+html[data-reading-theme="sepia"] header {
+  background-color: var(--rt-surface);
+  border-color: var(--rt-border);
+}
+html[data-reading-theme="sand"] article,
+html[data-reading-theme="sand"] aside > div,
+html[data-reading-theme="sand"] header {
+  background-color: var(--rt-surface);
+  border-color: var(--rt-border);
+}
+html[data-reading-theme="sage"] article,
+html[data-reading-theme="sage"] aside > div,
+html[data-reading-theme="sage"] header {
+  background-color: var(--rt-surface);
+  border-color: var(--rt-border);
+}
+html[data-reading-theme="dusk"] article,
+html[data-reading-theme="dusk"] aside > div,
+html[data-reading-theme="dusk"] header {
+  background-color: var(--rt-surface);
+  border-color: var(--rt-border);
 }
 
 /* Subtle Medina Mushaf vertical spine rule on the left edge (matches Tarteel Screenshots 1 & 8) */

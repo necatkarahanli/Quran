@@ -4,6 +4,7 @@ import type {
   HifzPlanState,
   Language,
   QuranFontId,
+  ReadingThemeId,
   RecitationResult,
   ReciterId,
   StoredMistakeRecord,
@@ -55,6 +56,7 @@ const DEFAULT_STATE: UserState = {
   language: 'tr',
   theme: 'light',
   themePreference: 'auto',
+  readingTheme: 'classic',
   lastPage: 562, // Opens on Surah Al-Mulk (Page 562) matching authentic Medina Mushaf reference
   bookmarks: [1, 562, 604],
   pageProgress: {},
@@ -102,6 +104,18 @@ export function loadUserState(): UserState {
       parsed.themePreference === 'light' || parsed.themePreference === 'dark' || parsed.themePreference === 'auto'
         ? parsed.themePreference
         : 'auto';
+    const validReadingThemes: ReadingThemeId[] = [
+      'classic',
+      'sepia',
+      'sand',
+      'sage',
+      'dusk',
+      'charcoal',
+    ];
+    const validReadingTheme: ReadingThemeId =
+      parsed.readingTheme && validReadingThemes.includes(parsed.readingTheme)
+        ? parsed.readingTheme
+        : 'classic';
     const validPage =
       typeof parsed.lastPage === 'number' && parsed.lastPage >= 1 && parsed.lastPage <= 604
         ? Math.floor(parsed.lastPage)
@@ -261,6 +275,7 @@ export function loadUserState(): UserState {
       language: validLang,
       theme: validTheme,
       themePreference: validThemePreference,
+      readingTheme: validReadingTheme,
       defaultViewMode: validDefaultViewMode,
       lastPage: validPage,
       bookmarks: Array.isArray(parsed.bookmarks)

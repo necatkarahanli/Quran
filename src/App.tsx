@@ -29,6 +29,7 @@ import { SurahBrowser } from './components/SurahBrowser';
 import { HizbBrowser } from './components/HizbBrowser';
 import { BookmarksBrowser } from './components/BookmarksBrowser';
 import { MushafAnalyzerSheet, type MadinaLineMetric } from './components/MushafAnalyzerSheet';
+import { DesktopMushafCompanion } from './components/DesktopMushafCompanion';
 import type { ActiveTajweedRule } from './utils/tajweed';
 import type { MadinaLayoutId } from './types';
 import { ProgressView } from './components/ProgressView';
@@ -95,6 +96,7 @@ import type {
   QuranAyah,
   QuranPageData,
   QuranWord,
+  ReadingThemeId,
   RecitationResult,
   ThemePreference,
   UserState,
@@ -308,16 +310,29 @@ export default function App() {
   }, [language, t.dir]);
 
   const themePreference: ThemePreference = userState.themePreference ?? 'auto';
+  const readingTheme: ReadingThemeId = userState.readingTheme ?? 'classic';
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     const apply = () => {
+      const paletteForcesDark = readingTheme === 'dusk' || readingTheme === 'charcoal';
       const resolvedDark =
-        themePreference === 'dark' || (themePreference === 'auto' && Boolean(mq?.matches));
+        paletteForcesDark ||
+        themePreference === 'dark' ||
+        (themePreference === 'auto' && Boolean(mq?.matches));
       document.documentElement.classList.toggle('dark', resolvedDark);
+      document.documentElement.dataset.readingTheme = readingTheme;
+      const metaColorMap: Record<ReadingThemeId, string> = {
+        classic: resolvedDark ? '#161616' : '#f5f5f7',
+        sepia: '#f5ebd6',
+        sand: '#efe7d8',
+        sage: '#eaf2ec',
+        dusk: '#131c28',
+        charcoal: '#161616',
+      };
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', resolvedDark ? '#161616' : '#f5f5f7');
+        metaTheme.setAttribute('content', metaColorMap[readingTheme] || '#f5f5f7');
       }
       setUserState((prev) =>
         prev.theme === (resolvedDark ? 'dark' : 'light')
@@ -330,7 +345,7 @@ export default function App() {
       mq.addEventListener?.('change', apply);
       return () => mq.removeEventListener?.('change', apply);
     }
-  }, [themePreference]);
+  }, [themePreference, readingTheme]);
 
   useEffect(() => {
     const fontFamilyMap: Record<string, string> = {
@@ -535,6 +550,25 @@ export default function App() {
       ...prev,
       themePreference: pref,
       theme: resolvedTheme,
+      readingTheme:
+        resolvedTheme === 'dark' &&
+        prev.readingTheme !== 'dusk' &&
+        prev.readingTheme !== 'charcoal'
+          ? 'charcoal'
+          : resolvedTheme === 'light' &&
+              (prev.readingTheme === 'dusk' || prev.readingTheme === 'charcoal')
+            ? 'classic'
+            : prev.readingTheme ?? 'classic',
+    }));
+  }, []);
+
+  const handleChangeReadingTheme = useCallback((palette: ReadingThemeId) => {
+    const isDarkPalette = palette === 'dusk' || palette === 'charcoal';
+    setUserState((prev) => ({
+      ...prev,
+      readingTheme: palette,
+      theme: isDarkPalette ? 'dark' : 'light',
+      themePreference: isDarkPalette ? 'dark' : 'light',
     }));
   }, []);
 
@@ -1022,7 +1056,21 @@ export default function App() {
             cleanupMicResources();
             setIsRecording(false);
           } else if (code === 'network') {
-            setActionError(t.labels.unclearSpeechHint);
+            setActionError(
+              language === 'ug'
+                ? 'توردا ئاۋاز تونۇش مۇلازىمىتى ئىشلىمىدى. ئىنتېرنېتنى تەكشۈرۈڭ ياكى Chrome توركۆرگۈچتە ئېچىڭ.'
+                : language === 'ar'
+                  ? 'تعذر الاتصال بخدمة التعرف الصوتي المباشر. تحقق من الإنترنت أو استخدم متصفح Chrome.'
+                  : language === 'en'
+                    ? 'Live speech recognition unavailable (network error). On desktop Electron, please check your connection or open in Chrome/Edge.'
+                    : 'Canlı ses tanıma servisine ulaşılamadı. Masaüstü sürümünde interneti kontrol edin veya Chrome/Edge tarayıcıdan açın.',
+            );
+            cleanupMicResources();
+            setIsRecording(false);
+          } else if (code === 'audio-capture') {
+            setActionError(t.errors.micDenied);
+            cleanupMicResources();
+            setIsRecording(false);
           }
         },
         onEnd: () => {
@@ -1862,8 +1910,8 @@ export default function App() {
     <div
       className={`flex flex-col ${
         isMushafFullScreen
-          ? 'h-[100dvh] overflow-hidden bg-[#ffffff] dark:bg-[#141414] text-[#111111] dark:text-[#f2f2f2]'
-          : 'min-h-[100dvh] bg-[#f5f6f7] dark:bg-[#161616] text-[#141414] dark:text-[#f2f2f2]'
+          ? 'h-[100dvh] overflow-hidden reading-mushaf-bg'
+          : 'min-h-[100dvh] reading-app-bg'
       }`}
     >
       {!isMushafFullScreen && (
@@ -1883,10 +1931,10 @@ export default function App() {
         />
       )}
 
-      {/* Pure Mushaf top header: analyzer button + centered page/edition pill + Back button */}
+      {/* Pure Mushaf top header: full-width on desktop split view, centered on mobile */}
       {isMushafFullScreen && (
-        <header dir="ltr" className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3">
-          <div className="relative mx-auto flex h-[34px] max-w-[780px] items-center justify-center">
+        <header dir="ltr" className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3 lg:px-4">
+          <div className="relative mx-auto flex h-[34px] max-w-[780px] lg:max-w-none items-center justify-center">
             {viewMode === 'medina' && (
               <button
                 type="button"
@@ -1963,8 +2011,8 @@ export default function App() {
       <main
         className={`flex-1 w-full mx-auto ${
           isMushafFullScreen
-            ? 'min-h-0 max-w-[820px] px-0 sm:px-2 pb-[58px] flex flex-col overflow-hidden'
-            : 'max-w-[1440px] px-2 sm:px-4 md:px-6 pt-2 pb-[84px]'
+            ? 'min-h-0 max-w-[820px] lg:max-w-none px-0 sm:px-2 lg:px-4 pb-[58px] lg:pb-3 flex flex-col overflow-hidden'
+            : 'max-w-[1680px] px-2 sm:px-4 md:px-6 pt-2 pb-[84px]'
         }`}
       >
         {activeSection === 'today' && (
@@ -2013,49 +2061,127 @@ export default function App() {
         )}
 
         {activeSection === 'mushaf' && (
-          <MushafStage
-            t={t}
-            language={language}
-            pageData={recitationPageData}
-            loading={pageLoading}
-            error={pageError}
-            onRetryLoad={() => setReloadNonce((n) => n + 1)}
-            viewMode={viewMode}
-            practiceMode={practiceMode}
-            hideMode={hideMode}
-            isDark={theme === 'dark'}
-            tajweedColors={settings.tajweedColors}
-            highlightMistakeHistory={settings.highlightMistakeHistory}
-            highlightSimilarPhrases={settings.highlightSimilarPhrases}
-            savedMistakes={userState.savedMistakes}
-            revealedWordIds={revealedWordIds}
-            onRevealWord={handleRevealWord}
-            showTranslation={showTranslation}
-            onToggleTranslation={() => setShowTranslation((v) => !v)}
-            fontSize={fontSize}
-            result={result}
-            selectedWordId={selectedWordId}
-            onSelectWord={handleSelectWord}
-            focusedAyahNumber={focusedAyahNumber}
-            onFocusAyah={setFocusedAyahNumber}
-            playingAyahNumber={playingAyahNumber}
-            onTogglePlayAyah={handleTogglePlayAyah}
-            onSpeakWord={handleVoiceCorrectWord}
-            isSpeakingTts={isGeneratingTts || isPlayingTts}
-            immersionMode
-            indopakPage={indopakPage}
-            indopak15Data={isPakistaniHtmlView ? indopak15Page : null}
-            madinaLayout={settings.madinaLayout || '1405H'}
-            focusedTajweedRule={focusedTajweedRule}
-            onSelectTajweedRule={setFocusedTajweedRule}
-            activeWordId={activeVoiceWordId}
-            onLineMetricsChange={setMadinaLineMetrics}
-            onPrevPage={() => handleMushafStepPage(-1)}
-            onNextPage={() => handleMushafStepPage(1)}
-            canGoPrev={activeDisplayPage > 1}
-            canGoNext={activeDisplayPage < activeMaxPage}
-            onOpenAyahMenu={setAyahMenuTarget}
-          />
+          <div className="flex-1 min-h-0 w-full flex flex-col lg:grid lg:grid-cols-12 lg:gap-4">
+            <div className="flex-1 min-h-0 flex flex-col lg:col-span-7 xl:col-span-7 lg:pb-[56px]">
+              <MushafStage
+                t={t}
+                language={language}
+                pageData={recitationPageData}
+                loading={pageLoading}
+                error={pageError}
+                onRetryLoad={() => setReloadNonce((n) => n + 1)}
+                viewMode={viewMode}
+                practiceMode={practiceMode}
+                hideMode={hideMode}
+                isDark={theme === 'dark'}
+                tajweedColors={settings.tajweedColors}
+                highlightMistakeHistory={settings.highlightMistakeHistory}
+                highlightSimilarPhrases={settings.highlightSimilarPhrases}
+                savedMistakes={userState.savedMistakes}
+                revealedWordIds={revealedWordIds}
+                onRevealWord={handleRevealWord}
+                showTranslation={showTranslation}
+                onToggleTranslation={() => setShowTranslation((v) => !v)}
+                fontSize={fontSize}
+                result={result}
+                selectedWordId={selectedWordId}
+                onSelectWord={handleSelectWord}
+                focusedAyahNumber={focusedAyahNumber}
+                onFocusAyah={setFocusedAyahNumber}
+                playingAyahNumber={playingAyahNumber}
+                onTogglePlayAyah={handleTogglePlayAyah}
+                onSpeakWord={handleVoiceCorrectWord}
+                isSpeakingTts={isGeneratingTts || isPlayingTts}
+                immersionMode
+                indopakPage={indopakPage}
+                indopak15Data={isPakistaniHtmlView ? indopak15Page : null}
+                madinaLayout={settings.madinaLayout || '1405H'}
+                focusedTajweedRule={focusedTajweedRule}
+                onSelectTajweedRule={setFocusedTajweedRule}
+                activeWordId={activeVoiceWordId}
+                onLineMetricsChange={setMadinaLineMetrics}
+                onPrevPage={() => handleMushafStepPage(-1)}
+                onNextPage={() => handleMushafStepPage(1)}
+                canGoPrev={activeDisplayPage > 1}
+                canGoNext={activeDisplayPage < activeMaxPage}
+                onOpenAyahMenu={setAyahMenuTarget}
+              />
+            </div>
+
+            <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 min-h-0 h-full flex-col">
+              <DesktopMushafCompanion
+                t={t}
+                language={language}
+                isDark={theme === 'dark'}
+                currentPage={activeDisplayPage}
+                maxPage={activeMaxPage}
+                pageData={recitationPageData}
+                pageProgress={userState.pageProgress}
+                bookmarks={userState.bookmarks}
+                isBookmarked={userState.bookmarks.includes(currentPage)}
+                onToggleBookmark={handleToggleBookmark}
+                onToggleBookmarkPage={(pg) => {
+                  setUserState((prev) => ({
+                    ...prev,
+                    bookmarks: prev.bookmarks.includes(pg)
+                      ? prev.bookmarks.filter((b) => b !== pg)
+                      : [...prev.bookmarks, pg],
+                  }));
+                }}
+                onChangeLanguage={handleChangeLanguage}
+                onToggleTheme={handleToggleTheme}
+                onGoToPage={(pg) => {
+                  const clamped = Math.max(1, Math.min(activeMaxPage, Math.floor(pg)));
+                  if (isIndoPakView) {
+                    setIndopakPage(clamped);
+                  } else {
+                    setCurrentPage(clamped);
+                    setUserState((prev) => ({ ...prev, lastPage: clamped }));
+                  }
+                }}
+                result={result}
+                savedMistakes={userState.savedMistakes}
+                onHearWord={handleVoiceCorrectWord}
+                liveTranscript={liveTranscript}
+                isRecording={isRecording}
+                actionError={actionError}
+                practiceMode={practiceMode}
+                onChangePracticeMode={(mode) => {
+                  setPracticeMode(mode);
+                  if (mode === 'memorize' && hideMode === 'none') setHideMode('lines');
+                  setRevealedWordIds(new Set());
+                }}
+                hideMode={hideMode}
+                onChangeHideMode={(mode) => {
+                  setHideMode(mode);
+                  setPracticeMode(mode === 'none' ? 'read' : 'memorize');
+                  setRevealedWordIds(new Set());
+                }}
+                onHintNextWord={handleHintNextWord}
+                onHintNextAyah={handleHintNextAyah}
+                onRevealAll={() => {
+                  if (!recitationPageData) return;
+                  const all = new Set<string>();
+                  for (const ay of recitationPageData.ayahs) {
+                    for (const w of ay.words) all.add(w.id);
+                  }
+                  setRevealedWordIds(all);
+                }}
+                tajweedColors={settings.tajweedColors}
+                onToggleTajweedColors={() =>
+                  handleUpdateSettings({ tajweedColors: !settings.tajweedColors })
+                }
+                focusedTajweedRule={focusedTajweedRule}
+                onSelectTajweedRule={setFocusedTajweedRule}
+                onOpenFullTajweed={() => handleSelectSection('tajweed')}
+                fontSize={fontSize}
+                onChangeFontSize={(sz) => handleUpdateSettings({ quranFontSize: sz })}
+                madinaLayout={settings.madinaLayout || '1405H'}
+                onChangeMadinaLayout={handleChangeMadinaLayout}
+                onOpenAnalyzer={() => setAnalyzerOpen(true)}
+              />
+            </div>
+          </div>
         )}
 
         {activeSection === 'tajweed' && (
@@ -2241,7 +2367,7 @@ export default function App() {
 
       {/* Pure Full-Screen Mushaf Bottom Margin: Icon-Only Translucent Controls + Whisper-Tiny Edge Color Key */}
       {isMushafFullScreen && (
-        <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(4px,env(safe-area-inset-bottom))]">
+        <div className="fixed bottom-0 inset-x-0 lg:right-auto lg:w-[58.3333%] z-30 pointer-events-none px-3 pb-[max(4px,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-[780px] flex flex-col gap-1">
             {/* Floating translucent icon-only controls (zero text clutter over the Mushaf!) */}
             <div className="flex items-center justify-between gap-2 px-0.5">
@@ -2498,6 +2624,8 @@ export default function App() {
         theme={theme}
         themePreference={themePreference}
         onChangeThemePreference={handleChangeThemePreference}
+        readingTheme={readingTheme}
+        onChangeReadingTheme={handleChangeReadingTheme}
         isOnline={isOnline}
         currentPage={currentPage}
         currentJuz={currentJuz}

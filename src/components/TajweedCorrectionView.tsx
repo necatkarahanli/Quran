@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Mic,
+  Minus,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Sparkles,
   Square,
@@ -35,6 +37,7 @@ import {
 import type {
   Language,
   QuranAyah,
+  QuranFontId,
   QuranPageData,
   QuranWord,
   RecitationResult,
@@ -42,7 +45,16 @@ import type {
 } from '../types';
 import type { Translations } from '../i18n/translations';
 
+const TAJWEED_FONT_OPTIONS: { id: QuranFontId; label: string; shortLabel: string; family: string }[] = [
+  { id: 'scheherazade', label: 'Scheherazade', shortLabel: 'Scheh', family: '"Scheherazade New", "Amiri Quran", serif' },
+  { id: 'amiri-quran', label: 'Amiri Quran', shortLabel: 'Amiri Q', family: '"Amiri Quran", "Scheherazade New", serif' },
+  { id: 'amiri', label: 'Amiri', shortLabel: 'Amiri', family: '"Amiri", "Scheherazade New", serif' },
+  { id: 'noto-naskh', label: 'Noto Naskh', shortLabel: 'Naskh', family: '"Noto Naskh Arabic", "Scheherazade New", serif' },
+];
+
 type RuleFilter = 'all' | Exclude<TajweedRule, 'none'>;
+type SplitMode = 'top' | 'even' | 'bottom';
+type EvalFilter = 'all' | 'mistakes';
 
 interface TajweedCorrectionViewProps {
   t: Translations;
@@ -320,6 +332,77 @@ export function TajweedCorrectionView({
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [playingHafizWordKey, setPlayingHafizWordKey] = useState<string | null>(null);
   const [playingHafizAyahNum, setPlayingHafizAyahNum] = useState<number | null>(null);
+  const [ayahFontFamily, setAyahFontFamily] = useState<QuranFontId>(() => {
+    try {
+      const saved = window.localStorage.getItem('quranim_tajweed_font_family');
+      if (
+        saved === 'scheherazade' ||
+        saved === 'amiri-quran' ||
+        saved === 'amiri' ||
+        saved === 'noto-naskh'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'scheherazade';
+  });
+
+  const changeAyahFontFamily = useCallback((fontId: QuranFontId) => {
+    setAyahFontFamily(fontId);
+    try {
+      window.localStorage.setItem('quranim_tajweed_font_family', fontId);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const activeFontCss =
+    TAJWEED_FONT_OPTIONS.find((f) => f.id === ayahFontFamily)?.family ||
+    TAJWEED_FONT_OPTIONS[0].family;
+
+  const [splitMode, setSplitMode] = useState<SplitMode>('even');
+  const [userPinnedSplit, setUserPinnedSplit] = useState<boolean>(false);
+  const [evalFilter, setEvalFilter] = useState<EvalFilter>('all');
+  const evalScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const effectiveSplit: SplitMode =
+    userPinnedSplit ? splitMode : isListening || Boolean(checkResult) ? 'top' : splitMode;
+
+  const chooseSplitMode = useCallback((mode: SplitMode) => {
+    setUserPinnedSplit(true);
+    setSplitMode(mode);
+  }, []);
+
+  const [ayahFontSize, setAyahFontSize] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('quranim_tajweed_font_size'));
+      if (Number.isFinite(saved) && saved >= 14 && saved <= 44) return Math.round(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return 22;
+  });
+
+  const changeAyahFontSize = useCallback((delta: number) => {
+    setAyahFontSize((prev) => {
+      const next = Math.max(14, Math.min(44, prev + delta));
+      try {
+        window.localStorage.setItem('quranim_tajweed_font_size', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Keep latest spoken words visible in the live evaluation panel
+  useEffect(() => {
+    if ((isListening || checkResult) && evalScrollRef.current) {
+      evalScrollRef.current.scrollTop = evalScrollRef.current.scrollHeight;
+    }
+  }, [isListening, liveText, checkResult]);
 
   const speechHandleRef = useRef<ReturnType<typeof startOfflineArabicSpeech>>(null);
   const transcriptRef = useRef('');
@@ -516,6 +599,20 @@ export function TajweedCorrectionView({
           if (code === 'not-allowed' || code === 'service-not-allowed') {
             setCheckError(t.errors.micDenied);
             setIsListening(false);
+          } else if (code === 'network') {
+            setCheckError(
+              language === 'ug'
+                ? 'ئۈستەل يۈزى/توردا ئاۋاز تونۇش مۇلازىمىتى ئىشلىمىدى. ئىنتېرنېتنى تەكشۈرۈڭ ياكى Chrome توركۆرگۈچتە ئېچىڭ.'
+                : language === 'ar'
+                  ? 'تعذر الاتصال بخدمة التعرف الصوتي على هذا الجهاز. تحقق من الإنترنت أو استخدم متصفح Chrome.'
+                  : language === 'en'
+                    ? 'Live speech service unavailable (network error). On desktop Electron, please use Chrome/Edge or check your connection.'
+                    : 'Canlı ses tanıma servisine ulaşılamadı (ağ hatası). Masaüstü sürümünde internet bağlantısını kontrol edin veya tarayıcı (Chrome/Edge) üzerinden açın.',
+            );
+            setIsListening(false);
+          } else if (code === 'audio-capture') {
+            setCheckError(t.errors.micDenied);
+            setIsListening(false);
           }
         },
         onEnd: () => {
@@ -533,6 +630,7 @@ export function TajweedCorrectionView({
     },
     [
       isListening,
+      language,
       pageData,
       stopListening,
       t.errors.micDenied,
@@ -550,7 +648,13 @@ export function TajweedCorrectionView({
   };
 
   const totalTajweedWords =
-    pageRuleCounts.qalqalah + pageRuleCounts.ghunnah + pageRuleCounts.madd + pageRuleCounts.silent;
+    pageRuleCounts.qalqalah +
+    pageRuleCounts.ghunnah +
+    pageRuleCounts.idgham +
+    pageRuleCounts.ikhfa +
+    pageRuleCounts.iqlab +
+    pageRuleCounts.madd +
+    pageRuleCounts.silent;
 
   const surahNames = pageData?.surahs
     .map((s) => getSurahLocalizedName(s.number, language, s.englishName))
@@ -558,449 +662,701 @@ export function TajweedCorrectionView({
 
   const passTarget = tajweedStrictPass ? 80 : 50;
 
+  const topFlexClass =
+    effectiveSplit === 'top'
+      ? 'flex-[62]'
+      : effectiveSplit === 'bottom'
+        ? 'flex-[30]'
+        : 'flex-[48]';
+  const bottomFlexClass =
+    effectiveSplit === 'top'
+      ? 'flex-[38]'
+      : effectiveSplit === 'bottom'
+        ? 'flex-[70]'
+        : 'flex-[52]';
+
+  const alignedWords = checkResult
+    ? checkResult.alignments.filter((a) =>
+        evalFilter === 'mistakes'
+          ? a.status === 'wrong' || a.status === 'skipped'
+          : a.status === 'correct' || a.status === 'wrong' || a.status === 'skipped',
+      )
+    : [];
+
   return (
-    <section className="flex flex-col h-[calc(100dvh-108px)] sm:h-[calc(100dvh-118px)] min-h-[500px] overflow-hidden gap-3">
-      {/* FIXED TOP PANE: Header + rule filters + live correct/wrong/score panel never scroll away */}
-      <div className="shrink-0 space-y-2.5 max-h-[48%] overflow-y-auto quiet-scroll pb-1">
-      {/* Header */}
-      <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-3.5 sm:p-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-[#149964] dark:text-[#55e6a5] shrink-0" />
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-[#141414] dark:text-[#f2f2f2]">
-                {pick(
-                  'Tecvit Düzeltme',
-                  'تەجۋىد تۈزىتىش',
-                  'تصحيح التجويد',
-                  'Tajweed Correction',
-                )}
+    <section className="flex flex-col h-[calc(100dvh-108px)] sm:h-[calc(100dvh-116px)] min-h-[500px] overflow-hidden gap-1.5">
+      {/* SLIM PINNED CONTROL BAR (zero horizontal overflow even on 360px phones) */}
+      <div className="shrink-0 space-y-1">
+        <div className="rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] reading-surface-card bg-white dark:bg-[#1f1f1f] px-2 py-1 space-y-1">
+          {/* ROW 1: Compact title icon + % + Color dot + Font + Size stepper + Mushaf icon */}
+          <div className="flex items-center justify-between gap-1 flex-nowrap">
+            <div className="flex items-center gap-1 shrink-0 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-[#149964] dark:text-[#55e6a5] shrink-0" />
+              <h1 className="hidden sm:inline text-xs font-bold text-[#141414] dark:text-[#f2f2f2] whitespace-nowrap">
+                {pick('Tecvit', 'تەجۋىد', 'التجويد', 'Tajweed')}
               </h1>
-            </div>
-            <p className="mt-0.5 text-xs text-[#6b7280] dark:text-[#a1a1aa] line-clamp-1">
-              {pick(
-                'Kalkale, gunne, med ve vasıl kurallarını okuyarak test edin. Doğruluk paneli üstte sabit kalır.',
-                'قەلقەلە، غۇننە، مەد ۋە ۋاسل قائىدىلىرىنى تەكشۈرۈڭ. توغرا/خاتا كۆرسەتكۈچ ئۈستىدە مۇقىم تۇرىدۇ.',
-                'راجع أحكام التجويد مباشرة. لوحة الصواب والخطأ تبقى ثابتة في الأعلى.',
-                'Check tajweed rules live. The accuracy panel stays pinned at the top.',
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {onToggleTajweedStrict && (
-              <button
-                type="button"
-                onClick={onToggleTajweedStrict}
-                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  tajweedStrictPass
-                    ? 'border-[#9e3f0f]/45 bg-[#9e3f0f]/12 text-[#9e3f0f] dark:border-[#fca86d]/45 dark:text-[#fca86d]'
-                    : 'border-[#149964]/40 bg-[#55e6a5]/14 text-[#0b6842] dark:text-[#55e6a5]'
-                }`}
-              >
-                <span>
-                  {tajweedStrictPass
-                    ? pick('Tecvitli (%80)', 'تەجۋىدلىك (%80)', 'مجود (80%)', 'Strict (80%)')
-                    : pick('Standart (%50)', 'ئۆلچەملىك (%50)', 'قياسي (50%)', 'Standard (50%)')}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onToggleTajweedOnMushaf}
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                tajweedColorsOnMushaf
-                  ? 'border-[#149964]/40 bg-[#55e6a5]/16 text-[#0b6842] dark:text-[#55e6a5]'
-                  : 'border-[#e5e7eb] dark:border-[#303030] text-[#52525b] dark:text-[#a1a1aa]'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  tajweedColorsOnMushaf ? 'bg-[#149964] dark:bg-[#55e6a5]' : 'bg-[#9ca3af]'
-                }`}
-              />
-              {pick(
-                tajweedColorsOnMushaf ? 'Mushafta Renk: Açık' : 'Mushafta Renk: Kapalı',
-                tajweedColorsOnMushaf ? 'مۇسھەفتا رەڭ: ئوچۇق' : 'مۇسھەفتا رەڭ: ئېتىك',
-                tajweedColorsOnMushaf ? 'الألوان بالمصحف: مفعل' : 'الألوان بالمصحف: متوقف',
-                tajweedColorsOnMushaf ? 'Mushaf Colors: On' : 'Mushaf Colors: Off',
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenMushaf(currentPage)}
-              className="h-9 px-3 rounded-lg bg-[#55e6a5] text-[#092117] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#45d896] cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>{t.nav.mushaf}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Page navigation + live full-page check */}
-        <div className="mt-4 pt-3.5 border-t border-[#efefef] dark:border-[#2a2a2a] flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => onGoToPage(currentPage - 1)}
-              aria-label={t.actions.prevPage}
-              className="w-8 h-8 rounded-lg border border-[#e5e7eb] dark:border-[#303030] inline-flex items-center justify-center text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-
-            <form onSubmit={handleJumpPage} className="inline-flex items-center gap-1.5">
-              <span className="text-xs text-[#6b7280] dark:text-[#9ca3af]">{t.labels.page}</span>
-              <input
-                type="number"
-                min={1}
-                max={604}
-                value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
-                aria-label={t.labels.page}
-                className="w-14 h-8 rounded-lg border border-[#e5e7eb] dark:border-[#303030] bg-[#f8f9fa] dark:bg-[#161616] text-center text-xs font-semibold tabular-nums text-[#141414] dark:text-[#f2f2f2]"
-              />
-              <span className="text-xs text-[#6b7280] dark:text-[#9ca3af]">/ 604</span>
-            </form>
-
-            <button
-              type="button"
-              disabled={currentPage >= 604}
-              onClick={() => onGoToPage(currentPage + 1)}
-              aria-label={t.actions.nextPage}
-              className="w-8 h-8 rounded-lg border border-[#e5e7eb] dark:border-[#303030] inline-flex items-center justify-center text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            {surahNames && (
-              <span className="ms-1.5 text-xs font-semibold text-[#141414] dark:text-[#f2f2f2] truncate max-w-[180px] sm:max-w-none">
-                {surahNames}
-              </span>
-            )}
-          </div>
-
-          <button
-            type="button"
-            disabled={!pageData}
-            onClick={() => toggleListeningForAyah(null)}
-            className={`h-8 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
-              isListening && practiceAyahNum === null
-                ? 'bg-[#ef4444] text-white'
-                : 'bg-[#0d4e38] dark:bg-[#55e6a5] text-white dark:text-[#092117]'
-            }`}
-          >
-            {isListening && practiceAyahNum === null ? (
-              <>
-                <Square className="w-3 h-3 fill-current" />
-                <span>{t.actions.stopRecording}</span>
-              </>
-            ) : (
-              <>
-                <Mic className="w-3.5 h-3.5" />
-                <span>
-                  {pick(
-                    'Sayfayı Tecvit Kontrolüyle Oku',
-                    'بەتنى تەجۋىد بىلەن سىناش',
-                    'اختبر تجويد الصفحة',
-                    'Check Page Tajweed',
-                  )}
-                </span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Rule Filter Bar with live counts */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setRuleFilter('all')}
-          className={`h-9 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-            ruleFilter === 'all'
-              ? 'bg-[#141414] dark:bg-[#f2f2f2] text-white dark:text-[#141414] border-transparent'
-              : 'bg-white dark:bg-[#1f1f1f] text-[#374151] dark:text-[#d4d4d8] border-[#e5e7eb] dark:border-[#2a2a2a]'
-          }`}
-        >
-          <span>{t.labels.allSurahs}</span>
-          <span className="tabular-nums opacity-75">{totalTajweedWords}</span>
-        </button>
-
-        {(['qalqalah', 'ghunnah', 'madd', 'silent'] as const).map((r) => {
-          const meta = RULE_META[r];
-          const active = ruleFilter === r;
-          return (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setRuleFilter(active ? 'all' : r)}
-              className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                active
-                  ? `${meta.softBgClass} ${meta.textClass} ring-1 ring-current/30`
-                  : 'bg-white dark:bg-[#1f1f1f] text-[#374151] dark:text-[#d4d4d8] border-[#e5e7eb] dark:border-[#2a2a2a] hover:border-[#d1d5db]'
-              }`}
-            >
-              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotClass}`} />
-              <span>{meta.label(language, t)}</span>
-              <span className="tabular-nums opacity-70">{pageRuleCounts[r]}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Live Error / Listening feedback */}
-      {checkError && (
-        <div className="rounded-xl border border-[#ef4444]/30 bg-[#ef4444]/10 px-4 py-2.5 text-xs text-[#b91c1c] dark:text-[#fca5a5] flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{checkError}</span>
-        </div>
-      )}
-
-      {isListening && (
-        <div className="rounded-xl border border-[#149964]/35 bg-[#55e6a5]/12 px-4 py-3 space-y-1">
-          <div className="flex items-center justify-between text-xs font-semibold text-[#0b6842] dark:text-[#55e6a5]">
-            <span className="inline-flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
-              {t.labels.listeningMic}
-            </span>
-            <button
-              type="button"
-              onClick={() => stopListening(true)}
-              className="underline cursor-pointer"
-            >
-              {t.actions.stopRecording}
-            </button>
-          </div>
-          {liveText && (
-            <p dir="rtl" className="font-quran text-lg text-[#141414] dark:text-[#f2f2f2] leading-relaxed">
-              {liveText}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Recitation Tajweed Diagnosis Summary */}
-      {checkResult && (
-        <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-3 space-y-2 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <span
-                className={`text-lg font-bold tabular-nums ${
-                  checkResult.accuracy >= passTarget
-                    ? 'text-[#149964] dark:text-[#55e6a5]'
-                    : 'text-[#dc2626] dark:text-[#fca5a5]'
-                }`}
-              >
-                %{checkResult.accuracy}
-              </span>
-              <span className="text-xs text-[#52525b] dark:text-[#a1a1aa] tabular-nums">
-                {t.labels.correct}: {checkResult.correctCount} · {t.labels.wrong}: {checkResult.wrongCount}
-              </span>
-              <span className="text-[11px] font-medium text-[#6b7280] dark:text-[#9ca3af] tabular-nums">
-                ({pick('Hedef', 'نىشان', 'الهدف', 'Pass')}: %{passTarget})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setCheckResult(null);
-                setLiveText('');
-              }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#6b7280] hover:text-[#141414] dark:hover:text-white cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{t.actions.clearResults}</span>
-            </button>
-          </div>
-
-          {checkResult.mistakes.length === 0 ? (
-            <div className="flex items-center gap-2 text-xs font-medium text-[#065f46] dark:text-[#5eeaa8]">
-              <Check className="w-4 h-4" />
-              <span>{t.labels.noMistakes}</span>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {checkResult.mistakes.slice(0, 8).map((m) => {
-                const hint = diagnoseWordMismatch(m.expectedText, m.spokenText);
-                return (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#ef4444]/25 bg-[#ef4444]/6 px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-semibold text-[#b91c1c] dark:text-[#fca5a5]">
-                        {getMismatchLabel(hint, language)}
-                      </div>
-                      <div dir="rtl" className="font-quran text-xl text-[#141414] dark:text-[#f2f2f2]">
-                        {m.expectedText}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isSpeakingTts || !m.expectedText}
-                      onClick={() =>
-                        handleHearRealWord(
-                          m.expectedText,
-                          m.surahNumber,
-                          m.ayahNumberInSurah,
-                          m.wordIndex,
-                          `m-${m.id}`,
-                        )
-                      }
-                      className={`w-8 h-8 rounded-full border inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
-                        playingHafizWordKey === `m-${m.id}`
-                          ? 'bg-[#149964] border-[#149964] text-white'
-                          : 'bg-white dark:bg-[#2a2a2a] border-[#e5e7eb] dark:border-[#363636] text-[#149964] dark:text-[#55e6a5]'
-                      }`}
-                      aria-label={t.actions.hearWord}
-                    >
-                      {playingHafizWordKey === `m-${m.id}` ? (
-                        <Square className="w-3 h-3 fill-current" />
-                      ) : (
-                        <Volume2 className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      </div>
-
-      {/* SCROLLABLE LOWER HALF: Verses scroll independently beneath the pinned feedback panel */}
-      <div className="flex-1 min-h-0 overflow-y-auto quiet-scroll pe-0.5 pb-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-8 space-y-3">
-          {pageLoading || !pageData ? (
-            <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-10 flex items-center justify-center">
-              <div className="w-7 h-7 rounded-full border-2 border-[#55e6a5]/30 border-t-[#26c485] animate-spin" />
-            </div>
-          ) : (
-            pageData.ayahs.map((ayah) => {
-              const isPlaying =
-                playingHafizAyahNum === ayah.number || playingAyahNumber === ayah.number;
-              const isPracticing = isListening && practiceAyahNum === ayah.number;
-
-              return (
-                <article
-                  key={ayah.number}
-                  className={`rounded-2xl border bg-white dark:bg-[#1f1f1f] p-4 transition-colors ${
-                    isPracticing
-                      ? 'border-[#149964] ring-1 ring-[#149964]/30'
-                      : 'border-[#e5e7eb] dark:border-[#2a2a2a]'
+              {onToggleTajweedStrict && (
+                <button
+                  type="button"
+                  onClick={onToggleTajweedStrict}
+                  className={`h-6.5 px-1.5 rounded-lg border text-[10px] font-bold inline-flex items-center whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                    tajweedStrictPass
+                      ? 'border-[#9e3f0f]/45 bg-[#9e3f0f]/12 text-[#9e3f0f] dark:border-[#fca86d]/45 dark:text-[#fca86d]'
+                      : 'border-[#149964]/40 bg-[#55e6a5]/14 text-[#0b6842] dark:text-[#55e6a5]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[#f0f0f0] dark:border-[#2a2a2a]">
-                    <span className="text-xs font-semibold tabular-nums text-[#6b7280] dark:text-[#a1a1aa]">
-                      {getSurahLocalizedName(ayah.surahNumber, language, ayah.surahEnglishName)} ·{' '}
-                      {t.labels.ayah} {ayah.numberInSurah}
-                    </span>
+                  {tajweedStrictPass ? '%80' : '%50'}
+                </button>
+              )}
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleHafizAyah(ayah)}
-                        className={`h-7 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                          isPlaying
-                            ? 'bg-[#9a7b3b] text-white'
-                            : 'text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10'
-                        }`}
-                        title={pick(
-                          'Şeyh El-Husarî (Muallim) tecvitli tilavet',
-                          'شەيخ ئەلخۇسەرى (مۇئەللىم) تەجۋىدلىك قىرائەت',
-                          'الشيخ الحصري (المعلم) تلاوة مجودة',
-                          'Sheikh Al-Husary (Muallim) tajweed recitation',
-                        )}
-                      >
-                        {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                        <span>
-                          {isPlaying
-                            ? t.actions.pauseAyah
-                            : pick('El-Husarî', 'ئەلخۇسەرى', 'الحصري', 'Husary')}
-                        </span>
-                      </button>
+              <button
+                type="button"
+                onClick={onToggleTajweedOnMushaf}
+                title={pick(
+                  tajweedColorsOnMushaf ? 'Mushafta Renk: Açık' : 'Mushafta Renk: Kapalı',
+                  tajweedColorsOnMushaf ? 'مۇسھەفتا رەڭ: ئوچۇق' : 'مۇسھەفتا رەڭ: ئېتىك',
+                  tajweedColorsOnMushaf ? 'الألوان بالمصحف: مفعل' : 'الألوان بالمصحف: متوقف',
+                  tajweedColorsOnMushaf ? 'Mushaf Colors: On' : 'Mushaf Colors: Off',
+                )}
+                className={`h-6.5 px-1.5 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                  tajweedColorsOnMushaf
+                    ? 'border-[#149964]/40 bg-[#55e6a5]/16 text-[#0b6842] dark:text-[#55e6a5]'
+                    : 'border-[#e5e7eb] dark:border-[#303030] text-[#52525b] dark:text-[#a1a1aa]'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    tajweedColorsOnMushaf ? 'bg-[#149964] dark:bg-[#55e6a5]' : 'bg-[#9ca3af]'
+                  }`}
+                />
+                <span>{pick('Renk', 'رەڭ', 'لون', 'Color')}</span>
+              </button>
+            </div>
 
-                      <button
-                        type="button"
-                        onClick={() => toggleListeningForAyah(ayah.number)}
-                        className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                          isPracticing
-                            ? 'bg-[#ef4444] text-white'
-                            : 'bg-[#55e6a5]/18 text-[#0b6842] dark:text-[#55e6a5] hover:bg-[#55e6a5]/28'
-                        }`}
-                      >
-                        {isPracticing ? (
-                          <Square className="w-3 h-3 fill-current" />
-                        ) : (
-                          <Mic className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isPracticing ? t.actions.stopRecording : pick('Kontrol Et', 'تەكشۈرۈش', 'اختبر', 'Check')}</span>
-                      </button>
-                    </div>
-                  </div>
+            <div className="flex items-center gap-1 shrink-0 flex-nowrap">
+              {/* Compact Arabic Font Family Selector */}
+              <select
+                value={ayahFontFamily}
+                onChange={(e) => changeAyahFontFamily(e.target.value as QuranFontId)}
+                aria-label={pick('Yazı tipi', 'خەت نۇسخىسى', 'نوع الخط', 'Font family')}
+                className="h-6.5 px-1 rounded-lg border border-[#e5e7eb] dark:border-[#303030] bg-[#f8f9fa] dark:bg-[#161616] text-[10px] font-semibold text-[#141414] dark:text-[#f2f2f2] cursor-pointer shrink-0 outline-none max-w-[78px] sm:max-w-none"
+              >
+                {TAJWEED_FONT_OPTIONS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.shortLabel}
+                  </option>
+                ))}
+              </select>
 
-                  <div
-                    dir="rtl"
-                    className="font-quran text-[26px] sm:text-[30px] leading-[2.25] text-right flex flex-wrap gap-x-2 gap-y-1"
-                  >
-                    {ayah.words.map((word) => {
-                      const dominantRule = getWordTajweedRule(word.text);
-                      const segs = segmentWordTajweed(word.text);
-                      const hasFilterRule =
-                        ruleFilter === 'all' || segs.some((s) => s.rule === ruleFilter);
-                      const al = alignmentByWordId.get(word.id);
-                      const isSelected = selectedWord?.word.id === word.id;
+              {/* Ayah Arabic font size stepper (14–44px) */}
+              <div
+                className="h-6.5 inline-flex items-center rounded-lg border border-[#e5e7eb] dark:border-[#303030] bg-[#f8f9fa] dark:bg-[#161616] shrink-0"
+                title={pick('Ayet yazı boyutu', 'ئايەت خەت چوڭلۇقى', 'حجم خط الآيات', 'Ayah font size')}
+              >
+                <button
+                  type="button"
+                  disabled={ayahFontSize <= 14}
+                  onClick={() => changeAyahFontSize(-2)}
+                  aria-label={pick('Yazıyı küçült', 'خەتنى كىچىكلىتىش', 'تصغير الخط', 'Decrease font size')}
+                  className="w-6 h-full inline-flex items-center justify-center text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer rounded-s-lg"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <span className="min-w-[18px] text-center text-[10px] font-bold tabular-nums text-[#141414] dark:text-[#f2f2f2] select-none">
+                  {ayahFontSize}
+                </span>
+                <button
+                  type="button"
+                  disabled={ayahFontSize >= 44}
+                  onClick={() => changeAyahFontSize(2)}
+                  aria-label={pick('Yazıyı büyüt', 'خەتنى چوڭايتىش', 'تكبير الخط', 'Increase font size')}
+                  className="w-6 h-full inline-flex items-center justify-center text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer rounded-e-lg"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
 
-                      const statusCls =
-                        al?.status === 'correct'
-                          ? 'bg-[#10b981]/16 text-[#065f46] dark:text-[#5eeaa8]'
-                          : al?.status === 'wrong'
-                            ? 'bg-[#ef4444]/18 text-[#991b1b] dark:text-[#fca5a5] underline decoration-[#ef4444] decoration-2 underline-offset-4'
-                            : al?.status === 'skipped'
-                              ? 'bg-[#eab308]/18 text-[#92400e] dark:text-[#fde047]'
-                              : '';
+              <button
+                type="button"
+                onClick={() => onOpenMushaf(currentPage)}
+                aria-label={t.nav.mushaf}
+                title={t.nav.mushaf}
+                className="h-6.5 w-7 sm:w-auto sm:px-2 rounded-lg bg-[#55e6a5] text-[#092117] text-[10px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-[#45d896] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.nav.mushaf}</span>
+              </button>
+            </div>
+          </div>
 
-                      const ruleColorCls = !al
-                        ? ruleFilter !== 'all' && hasFilterRule
-                          ? getTajweedClassName(ruleFilter)
-                          : getTajweedClassName(dominantRule)
-                        : '';
+          {/* ROW 2: Single-line page nav + surah name + check page mic button */}
+          <div className="pt-1 border-t border-[#f0f0f0] dark:border-[#2a2a2a] flex items-center justify-between gap-1.5 flex-nowrap">
+            <div className="flex items-center gap-1 min-w-0">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => onGoToPage(currentPage - 1)}
+                aria-label={t.actions.prevPage}
+                className="w-6.5 h-6.5 rounded-lg border border-[#e5e7eb] dark:border-[#303030] inline-flex items-center justify-center text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer shrink-0"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
 
-                      const dimCls =
-                        ruleFilter !== 'all' && !hasFilterRule && !al ? 'opacity-28' : '';
+              <form onSubmit={handleJumpPage} className="inline-flex items-center gap-0.5 shrink-0">
+                <input
+                  type="number"
+                  min={1}
+                  max={604}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  aria-label={t.labels.page}
+                  className="w-10 h-6.5 rounded-lg border border-[#e5e7eb] dark:border-[#303030] bg-[#f8f9fa] dark:bg-[#161616] text-center text-[10.5px] font-bold tabular-nums text-[#141414] dark:text-[#f2f2f2]"
+                />
+                <span className="text-[10px] text-[#6b7280] dark:text-[#9ca3af] tabular-nums">/604</span>
+              </form>
 
-                      return (
-                        <button
-                          key={word.id}
-                          type="button"
-                          onClick={() => setSelectedWord({ word, ayah })}
-                          className={`rounded-lg px-1.5 py-0.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#55e6a5] ${statusCls} ${ruleColorCls} ${dimCls} ${
-                            isSelected
-                              ? 'ring-2 ring-[#55e6a5] bg-[#55e6a5]/10'
-                              : 'hover:bg-black/5 dark:hover:bg-white/8'
-                          }`}
-                        >
-                          {word.text}
-                        </button>
-                      );
-                    })}
-                    <span
-                      dir="ltr"
-                      className="inline-flex items-center justify-center self-center w-7 h-7 rounded-full border border-[#1c1c1c]/60 dark:border-[#e5e5e5]/50 text-[13px] text-[#111111] dark:text-[#f2f2f2]"
-                    >
-                      {toArabicDigits(ayah.numberInSurah)}
-                    </span>
-                  </div>
-                </article>
-              );
-            })
+              <button
+                type="button"
+                disabled={currentPage >= 604}
+                onClick={() => onGoToPage(currentPage + 1)}
+                aria-label={t.actions.nextPage}
+                className="w-6.5 h-6.5 rounded-lg border border-[#e5e7eb] dark:border-[#303030] inline-flex items-center justify-center text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer shrink-0"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              {surahNames && (
+                <span className="ms-1 text-[10.5px] font-semibold text-[#141414] dark:text-[#f2f2f2] truncate min-w-0">
+                  {surahNames}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!pageData}
+              onClick={() => toggleListeningForAyah(null)}
+              className={`h-6.5 px-2.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                isListening && practiceAyahNum === null
+                  ? 'bg-[#ef4444] text-white'
+                  : 'bg-[#0d4e38] dark:bg-[#55e6a5] text-white dark:text-[#092117]'
+              }`}
+            >
+              {isListening && practiceAyahNum === null ? (
+                <>
+                  <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                  <span>{t.actions.stopRecording}</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="w-3 h-3 shrink-0" />
+                  <span>
+                    {pick('Sayfayı Oku', 'بەتنى سىناش', 'اختبر الصفحة', 'Check Page')}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* ROW 3: Slim 7-Rule Tajweed Color Filter Strip */}
+        <div className="flex items-center gap-1 flex-nowrap overflow-x-auto quiet-scroll">
+          <button
+            type="button"
+            onClick={() => setRuleFilter('all')}
+            className={`h-6 px-2 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              ruleFilter === 'all'
+                ? 'bg-[#141414] dark:bg-[#f2f2f2] text-white dark:text-[#141414] border-transparent'
+                : 'bg-white dark:bg-[#1f1f1f] text-[#374151] dark:text-[#d4d4d8] border-[#e5e7eb] dark:border-[#2a2a2a]'
+            }`}
+          >
+            <span>{t.labels.allSurahs}</span>
+            <span className="tabular-nums opacity-75">{totalTajweedWords}</span>
+          </button>
+
+          {(['qalqalah', 'ghunnah', 'idgham', 'ikhfa', 'iqlab', 'madd', 'silent'] as const).map((r) => {
+            const meta = RULE_META[r];
+            const active = ruleFilter === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRuleFilter(active ? 'all' : r)}
+                className={`h-6 px-2 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? `${meta.softBgClass} ${meta.textClass} ring-1 ring-current/30`
+                    : 'bg-white dark:bg-[#1f1f1f] text-[#374151] dark:text-[#d4d4d8] border-[#e5e7eb] dark:border-[#2a2a2a]'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`} />
+                <span>{meta.label(language, t)}</span>
+                <span className="tabular-nums opacity-70">{pageRuleCounts[r]}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* RESIZABLE TWO-PANE WORKSPACE: Generous Live Reading Feedback (Top) + Compact Scrollable Ayahs (Bottom) */}
+      <div className="flex-1 min-h-0 flex flex-col gap-1">
+        {/* TOP PANE: DEDICATED LIVE EVALUATION PANEL */}
+        <div
+          ref={evalScrollRef}
+          className={`${topFlexClass} min-h-[120px] overflow-y-auto quiet-scroll rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] reading-surface-card bg-white dark:bg-[#1f1f1f] p-2.5 space-y-2 transition-[flex] duration-200`}
+        >
+          {checkError && (
+            <div className="rounded-lg border border-[#ef4444]/30 bg-[#ef4444]/10 px-3 py-2 text-[11.5px] text-[#b91c1c] dark:text-[#fca5a5] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{checkError}</span>
+            </div>
           )}
+
+          {isListening && (
+            <div className="rounded-lg border border-[#149964]/35 bg-[#55e6a5]/10 px-2.5 py-1.5 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#0b6842] dark:text-[#55e6a5]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
+                  {t.labels.listeningMic}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stopListening(true)}
+                  className="underline cursor-pointer"
+                >
+                  {t.actions.stopRecording}
+                </button>
+              </div>
+              {liveText && (
+                <p
+                  dir="rtl"
+                  style={{ fontFamily: activeFontCss, fontSize: `${Math.max(18, Math.min(26, ayahFontSize))}px`, lineHeight: 1.6 }}
+                  className="text-[#141414] dark:text-[#f2f2f2]"
+                >
+                  {liveText}
+                </p>
+              )}
+            </div>
+          )}
+
+          {checkResult ? (
+            <div className="space-y-2">
+              {/* Summary + Filter bar */}
+              <div className="sticky top-0 z-10 -mx-2.5 -mt-2.5 px-2.5 py-1.5 border-b border-[#f0f0f0] dark:border-[#2a2a2a] bg-white/95 dark:bg-[#1f1f1f]/95 backdrop-blur-sm flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs">
+                  <span
+                    className={`text-sm font-bold tabular-nums ${
+                      checkResult.accuracy >= passTarget
+                        ? 'text-[#149964] dark:text-[#55e6a5]'
+                        : 'text-[#dc2626] dark:text-[#fca5a5]'
+                    }`}
+                  >
+                    %{checkResult.accuracy}
+                  </span>
+                  <span className="font-semibold text-[#065f46] dark:text-[#5eeaa8] tabular-nums">
+                    ✓ {checkResult.correctCount}
+                  </span>
+                  <span className="font-semibold text-[#dc2626] dark:text-[#fca5a5] tabular-nums">
+                    ✗ {checkResult.wrongCount}
+                  </span>
+                  {checkResult.skippedCount > 0 && (
+                    <span className="font-semibold text-[#b45309] dark:text-[#fde047] tabular-nums">
+                      • {checkResult.skippedCount}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <div className="inline-flex rounded-lg border border-[#e5e7eb] dark:border-[#333] p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setEvalFilter('all')}
+                      className={`px-1.5 py-0.5 rounded-md cursor-pointer ${
+                        evalFilter === 'all'
+                          ? 'bg-[#141414] dark:bg-[#f2f2f2] text-white dark:text-[#141414]'
+                          : 'text-[#6b7280]'
+                      }`}
+                    >
+                      {pick('Tümü', 'ھەممىسى', 'الكل', 'All')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEvalFilter('mistakes')}
+                      className={`px-1.5 py-0.5 rounded-md cursor-pointer ${
+                        evalFilter === 'mistakes'
+                          ? 'bg-[#ef4444] text-white'
+                          : 'text-[#6b7280]'
+                      }`}
+                    >
+                      {pick('Hatalar', 'خاتالار', 'الأخطاء', 'Errors')}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCheckResult(null);
+                      setLiveText('');
+                      setEvalFilter('all');
+                    }}
+                    aria-label={t.actions.clearResults}
+                    className="w-6.5 h-6.5 rounded-lg inline-flex items-center justify-center text-[#6b7280] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Full readable word-by-word right/wrong flow (no truncation!) */}
+              {alignedWords.length > 0 && (
+                <div dir="rtl" className="flex flex-wrap gap-1.5 pt-0.5">
+                  {alignedWords.map((al, idx) => (
+                    <span
+                      key={`${al.expectedWordId ?? 'w'}-${idx}`}
+                      className={`inline-flex flex-col items-center px-2 py-1 rounded-xl border ${
+                        al.status === 'correct'
+                          ? 'bg-[#10b981]/14 border-[#10b981]/30 text-[#065f46] dark:text-[#5eeaa8]'
+                          : al.status === 'wrong'
+                            ? 'bg-[#ef4444]/14 border-[#ef4444]/40 text-[#991b1b] dark:text-[#fca5a5]'
+                            : 'bg-[#eab308]/14 border-[#eab308]/40 text-[#92400e] dark:text-[#fde047]'
+                      }`}
+                    >
+                      <span
+                        className="leading-snug flex items-center gap-1"
+                        style={{
+                          fontFamily: activeFontCss,
+                          fontSize: `${Math.max(18, Math.min(26, ayahFontSize + 2))}px`,
+                        }}
+                      >
+                        <span className="text-[10px] font-sans font-bold">
+                          {al.status === 'correct' ? '✓' : al.status === 'wrong' ? '✗' : '•'}
+                        </span>
+                        <span>{al.expectedText}</span>
+                      </span>
+                      {al.status === 'wrong' && al.spokenText && (
+                        <span
+                          className="text-[12px] leading-tight line-through opacity-80"
+                          style={{ fontFamily: activeFontCss }}
+                        >
+                          {al.spokenText}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Detailed mistake cards with mismatch hint + audio */}
+              {checkResult.mistakes.length === 0 ? (
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[#065f46] dark:text-[#5eeaa8] pt-1">
+                  <Check className="w-4 h-4" />
+                  <span>{t.labels.noMistakes}</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                  {checkResult.mistakes.map((m) => {
+                    const hint = diagnoseWordMismatch(m.expectedText, m.spokenText);
+                    return (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[#ef4444]/25 bg-[#ef4444]/6 px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10.5px] font-semibold text-[#b91c1c] dark:text-[#fca5a5] truncate">
+                            {getMismatchLabel(hint, language)}
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              dir="rtl"
+                              style={{ fontFamily: activeFontCss, fontSize: '20px' }}
+                              className="text-[#141414] dark:text-[#f2f2f2] leading-snug"
+                            >
+                              {m.expectedText}
+                            </span>
+                            {m.spokenText && (
+                              <span
+                                dir="rtl"
+                                style={{ fontFamily: activeFontCss, fontSize: '15px' }}
+                                className="text-[#dc2626] dark:text-[#fca5a5] line-through opacity-85"
+                              >
+                                {m.spokenText}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSpeakingTts || !m.expectedText}
+                          onClick={() =>
+                            handleHearRealWord(
+                              m.expectedText,
+                              m.surahNumber,
+                              m.ayahNumberInSurah,
+                              m.wordIndex,
+                              `m-${m.id}`,
+                            )
+                          }
+                          className={`w-7.5 h-7.5 rounded-full border inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                            playingHafizWordKey === `m-${m.id}`
+                              ? 'bg-[#149964] border-[#149964] text-white'
+                              : 'bg-white dark:bg-[#2a2a2a] border-[#e5e7eb] dark:border-[#363636] text-[#149964] dark:text-[#55e6a5]'
+                          }`}
+                          aria-label={t.actions.hearWord}
+                        >
+                          {playingHafizWordKey === `m-${m.id}` ? (
+                            <Square className="w-2.5 h-2.5 fill-current" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : !isListening && selectedWord ? (
+            <div className="flex items-center justify-between gap-3 h-full px-1">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    dir="rtl"
+                    style={{ fontFamily: activeFontCss, fontSize: '34px' }}
+                    className={`leading-none ${
+                      getTajweedClassName(getWordTajweedRule(selectedWord.word.text)) ||
+                      'text-[#141414] dark:text-[#f2f2f2]'
+                    }`}
+                  >
+                    {selectedWord.word.text}
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {selectedWordRules.map(({ rule, meta }) => (
+                      <span
+                        key={rule}
+                        className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${meta.softBgClass} ${meta.textClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                        {meta.label(language, t)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[11.5px] text-[#6b7280] dark:text-[#a1a1aa] leading-snug">
+                  {selectedWordRules.length > 0
+                    ? selectedWordRules[0].meta.practiceHint(language)
+                    : pick(
+                        'Özel tecvit işareti yok; harfleri dengeli okuyun.',
+                        'ئالاھىدە تەجۋىد بەلگىسى يوق.',
+                        'لا توجد علامة تجويد خاصة؛ اقرأها باتزان.',
+                        'No special colored marker; recite clearly.',
+                      )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleHearRealWord(
+                    selectedWord.word.text,
+                    selectedWord.word.surahNumber,
+                    selectedWord.ayah.numberInSurah,
+                    selectedWord.word.wordIndex,
+                    `top-${selectedWord.word.id}`,
+                  )
+                }
+                className="w-9 h-9 rounded-full bg-[#55e6a5] text-[#092117] inline-flex items-center justify-center shrink-0 cursor-pointer hover:bg-[#45d896]"
+                aria-label={t.actions.hearWord}
+              >
+                <Volume2 className="w-4 h-4" />
+              </button>
+            </div>
+          ) : !isListening ? (
+            <div className="h-full flex items-center justify-center text-center px-3">
+              <div className="space-y-1 max-w-md">
+                <div className="text-xs font-semibold text-[#141414] dark:text-[#f2f2f2]">
+                  {pick(
+                    'Canlı Okuma Değerlendirme Alanı',
+                    'جانلىق ئوقۇش باھالاش رايونى',
+                    'منطقة تقييم القراءة المباشرة',
+                    'Live Reading Feedback Panel',
+                  )}
+                </div>
+                <p className="text-[11px] text-[#6b7280] dark:text-[#9ca3af] leading-snug">
+                  {pick(
+                    'Mikrofonu başlatınca okuduğunuz tüm kelimeler burada büyük ve net olarak görünür (doğru: yeşil, yanlış: kırmızı). Aşağıdaki çubuktan alan yüksekliğini ayarlayabilirsiniz.',
+                    'مىكروفوننى باسسىڭىز ئوقۇغان سۆزلەر بۇ يەردە چوڭ ۋە ئېنىق كۆرۈنىدۇ. ئاستىدىكى بەلگىدىن رايون چوڭلۇقىنى تەڭشەڭ.',
+                    'عند بدء الميكروفون تظهر جميع الكلمات المقروءة بوضوح هنا. يمكنك تعديل حجم القسم من الشريط أدناه.',
+                    'Start the mic to see every word live here in clear green/red badges. Resize the panel using the divider below.',
+                  )}
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {/* INTERACTIVE SPLIT RATIO DIVIDER BAR */}
+        <div className="shrink-0 h-6 flex items-center justify-center gap-1.5 px-2">
+          <span className="flex-1 h-[1.5px] bg-[#149964]/25 dark:bg-[#55e6a5]/25 rounded-full" />
+          <div className="inline-flex items-center rounded-full border border-[#149964]/30 dark:border-[#55e6a5]/30 bg-white dark:bg-[#1f1f1f] p-0.5 text-[9.5px] font-semibold shrink-0 shadow-xs">
+            {(
+              [
+                { id: 'top' as SplitMode, label: pick('Üst +', 'ئۈستى +', 'علوي +', 'Top +') },
+                { id: 'even' as SplitMode, label: '50 / 50' },
+                { id: 'bottom' as SplitMode, label: pick('Alt +', 'ئاستى +', 'سفلي +', 'Bottom +') },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => chooseSplitMode(opt.id)}
+                className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                  effectiveSplit === opt.id
+                    ? 'bg-[#149964] dark:bg-[#55e6a5] text-white dark:text-[#082217]'
+                    : 'text-[#6b7280] dark:text-[#9ca3af] hover:text-[#141414] dark:hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <span className="flex-1 h-[1.5px] bg-[#149964]/25 dark:bg-[#55e6a5]/25 rounded-full" />
+        </div>
+
+        {/* BOTTOM PANE: COMPACT SCROLLABLE AYAHS WITH TRUE PER-WORD FONT SCALING */}
+        <div className={`${bottomFlexClass} min-h-[120px] overflow-y-auto quiet-scroll pe-0.5 pb-4 transition-[flex] duration-200`}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+            <div className="lg:col-span-8 space-y-2">
+              {pageLoading || !pageData ? (
+                <div className="rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-white dark:bg-[#1f1f1f] p-8 flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-full border-2 border-[#55e6a5]/30 border-t-[#26c485] animate-spin" />
+                </div>
+              ) : (
+                pageData.ayahs.map((ayah) => {
+                  const isPlaying =
+                    playingHafizAyahNum === ayah.number || playingAyahNumber === ayah.number;
+                  const isPracticing = isListening && practiceAyahNum === ayah.number;
+
+                  return (
+                    <article
+                      key={ayah.number}
+                      className={`rounded-xl border reading-surface-card bg-white dark:bg-[#1f1f1f] p-2.5 transition-colors ${
+                        isPracticing
+                          ? 'border-[#149964] ring-1 ring-[#149964]/30'
+                          : 'border-[#e5e7eb] dark:border-[#2a2a2a]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-[#f0f0f0] dark:border-[#2a2a2a] flex-nowrap">
+                        <span className="text-[11px] font-semibold tabular-nums text-[#6b7280] dark:text-[#a1a1aa] truncate">
+                          {getSurahLocalizedName(ayah.surahNumber, language, ayah.surahEnglishName)} ·{' '}
+                          {t.labels.ayah} {ayah.numberInSurah}
+                        </span>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleHafizAyah(ayah)}
+                            className={`h-6 px-2 rounded-lg text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                              isPlaying
+                                ? 'bg-[#9a7b3b] text-white'
+                                : 'text-[#374151] dark:text-[#d4d4d8] hover:bg-black/5 dark:hover:bg-white/10'
+                            }`}
+                            title={pick(
+                              'Şeyh El-Husarî (Muallim) tecvitli tilavet',
+                              'شەيخ ئەلخۇسەرى (مۇئەللىم) تەجۋىدلىك قىرائەت',
+                              'الشيخ الحصري (المعلم) تلاوة مجودة',
+                              'Sheikh Al-Husary (Muallim) tajweed recitation',
+                            )}
+                          >
+                            {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                            <span>
+                              {isPlaying
+                                ? t.actions.pauseAyah
+                                : pick('El-Husarî', 'ئەلخۇسەرى', 'الحصري', 'Husary')}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleListeningForAyah(ayah.number)}
+                            className={`h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                              isPracticing
+                                ? 'bg-[#ef4444] text-white'
+                                : 'bg-[#55e6a5]/18 text-[#0b6842] dark:text-[#55e6a5] hover:bg-[#55e6a5]/28'
+                            }`}
+                          >
+                            {isPracticing ? (
+                              <Square className="w-2.5 h-2.5 fill-current" />
+                            ) : (
+                              <Mic className="w-3 h-3" />
+                            )}
+                            <span>{isPracticing ? t.actions.stopRecording : pick('Kontrol Et', 'تەكشۈرۈش', 'اختبر', 'Check')}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        dir="rtl"
+                        className="text-right flex flex-wrap gap-x-1 gap-y-0.5"
+                      >
+                        {ayah.words.map((word) => {
+                          const dominantRule = getWordTajweedRule(word.text);
+                          const segs = segmentWordTajweed(word.text);
+                          const hasFilterRule =
+                            ruleFilter === 'all' || segs.some((s) => s.rule === ruleFilter);
+                          const al = alignmentByWordId.get(word.id);
+                          const isSelected = selectedWord?.word.id === word.id;
+
+                          const statusCls =
+                            al?.status === 'correct'
+                              ? 'bg-[#10b981]/16 text-[#065f46] dark:text-[#5eeaa8]'
+                              : al?.status === 'wrong'
+                                ? 'bg-[#ef4444]/18 text-[#991b1b] dark:text-[#fca5a5] underline decoration-[#ef4444] decoration-2 underline-offset-4'
+                                : al?.status === 'skipped'
+                                  ? 'bg-[#eab308]/18 text-[#92400e] dark:text-[#fde047]'
+                                  : '';
+
+                          const ruleColorCls = !al
+                            ? ruleFilter !== 'all' && hasFilterRule
+                              ? getTajweedClassName(ruleFilter)
+                              : getTajweedClassName(dominantRule)
+                            : '';
+
+                          const dimCls =
+                            ruleFilter !== 'all' && !hasFilterRule && !al ? 'opacity-28' : '';
+
+                          return (
+                            <button
+                              key={word.id}
+                              type="button"
+                              onClick={() => setSelectedWord({ word, ayah })}
+                              style={{
+                                fontFamily: activeFontCss,
+                                fontSize: `${ayahFontSize}px`,
+                                lineHeight: 1.65,
+                              }}
+                              className={`rounded-md px-1 py-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#55e6a5] ${statusCls} ${ruleColorCls} ${dimCls} ${
+                                isSelected
+                                  ? 'ring-2 ring-[#55e6a5] bg-[#55e6a5]/10'
+                                  : 'hover:bg-black/5 dark:hover:bg-white/8'
+                              }`}
+                            >
+                              {word.text}
+                            </button>
+                          );
+                        })}
+                        <span
+                          dir="ltr"
+                          style={{
+                            width: `${Math.max(20, Math.min(28, ayahFontSize + 2))}px`,
+                            height: `${Math.max(20, Math.min(28, ayahFontSize + 2))}px`,
+                            fontSize: `${Math.max(10, Math.min(13, Math.round(ayahFontSize * 0.45)))}px`,
+                          }}
+                          className="inline-flex items-center justify-center self-center rounded-full border border-[#1c1c1c]/60 dark:border-[#e5e5e5]/50 text-[#111111] dark:text-[#f2f2f2]"
+                        >
+                          {toArabicDigits(ayah.numberInSurah)}
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
         </div>
 
         {/* Side Rule Inspector & Reference Guide */}
@@ -1127,7 +1483,7 @@ export function TajweedCorrectionView({
               {t.labels.tajweedLegendTitle}
             </div>
             <div className="space-y-2.5">
-              {(['qalqalah', 'ghunnah', 'madd', 'silent'] as const).map((r) => {
+              {(['qalqalah', 'ghunnah', 'idgham', 'ikhfa', 'iqlab', 'madd', 'silent'] as const).map((r) => {
                 const meta = RULE_META[r];
                 return (
                   <button
@@ -1156,6 +1512,7 @@ export function TajweedCorrectionView({
             </div>
           </div>
         </aside>
+        </div>
         </div>
       </div>
     </section>
