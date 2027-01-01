@@ -32,7 +32,70 @@ export function isOfflineSpeechSupported(): boolean {
     SpeechRecognition?: new () => SpeechRecognitionLike;
     webkitSpeechRecognition?: new () => SpeechRecognitionLike;
   };
-  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+  return Boolean(nativeSpeech() || w.SpeechRecognition || w.webkitSpeechRecognition);
+}
+
+// Android/iOS app: the WebView has no working Web Speech API, so use the device recogniser
+// through @capacitor-community/speech-recognition when it is installed.
+function nativeSpeech(): any {
+  const cap = (window as any).Capacitor;
+  return cap?.isNativePlatform?.() ? cap.Plugins?.SpeechRecognition ?? null : null;
+}
+
+function startNativeSpeech(
+  plugin: any,
+  handlers: Parameters<typeof startOfflineArabicSpeech>[0],
+): { stop: (silent?: boolean) => void } {
+  let done = '';
+  let current = '';
+  let stopped = false;
+  let ended = false;
+  const subs: any[] = [];
+
+  const finish = (silent?: boolean) => {
+    if (ended) return;
+    ended = true;
+    stopped = true;
+    subs.forEach((s) => s.remove());
+    plugin.stop().catch(() => {});
+    if (!silent) handlers.onEnd();
+  };
+  const listen = () =>
+    plugin.start({ language: 'ar-SA', partialResults: true, popup: false, maxResults: 5 });
+
+  (async () => {
+    const perm = await plugin.requestPermissions();
+    if (perm.speechRecognition !== 'granted') {
+      handlers.onError('not-allowed');
+      finish();
+      return;
+    }
+    subs.push(
+      await plugin.addListener('partialResults', (d: { matches?: string[] }) => {
+        if (!d.matches?.[0] || stopped) return;
+        current = d.matches[0];
+        handlers.onTranscript(`${done} ${current}`.trim(), false, d.matches);
+      }),
+      await plugin.addListener('listeningState', (d: { status: string }) => {
+        if (d.status !== 'stopped' || stopped) return;
+        done = `${done} ${current}`.trim();
+        if (current) handlers.onTranscript(done, true);
+        current = '';
+        if (handlers.keepAlive) window.setTimeout(() => !stopped && listen().catch(() => finish()), 250);
+        else finish();
+      }),
+    );
+    if (stopped) {
+      subs.forEach((s) => s.remove());
+      return;
+    }
+    await listen();
+  })().catch(() => {
+    handlers.onError('audio-capture');
+    finish();
+  });
+
+  return { stop: finish };
 }
 
 export function startOfflineArabicSpeech(handlers: {
@@ -41,6 +104,8 @@ export function startOfflineArabicSpeech(handlers: {
   onEnd: () => void;
   keepAlive?: boolean;
 }): { stop: (silent?: boolean) => void } | null {
+  const plugin = nativeSpeech();
+  if (plugin) return startNativeSpeech(plugin, handlers);
   if (!isOfflineSpeechSupported()) return null;
 
   const w = window as unknown as {
