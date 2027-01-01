@@ -38,8 +38,9 @@ import type {
 import type { Translations } from '../i18n/translations';
 
 // Authentic printed 15-line Mushaf leaf proportions tuned for "QMH Old Madina" metrics
+// Extra vertical headroom ensures line 15 harakat never crowd the bottom Tajweed key.
 const LEAF_WIDTH = 430;
-const LEAF_HEIGHT = 682;
+const LEAF_HEIGHT = 696;
 const ROW_HEIGHT_PX = 40;
 const ROW_FONT_PX = 21;
 
@@ -229,7 +230,7 @@ function MushafLineRow({
         }`}
         style={{
           fontSize: `${baseFontPx}px`,
-          lineHeight: 1.5,
+          lineHeight: 1.38,
           transform: lineScale < 1 ? `scaleX(${lineScale})` : undefined,
           transformOrigin: isCentered ? 'center center' : 'right center',
         }}
@@ -289,21 +290,34 @@ export function PakistaniHtmlRenderer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const leafRef = useRef<HTMLDivElement | null>(null);
 
-  const [localLayout, setLocalLayout] = useState<IndoPak15PageData | null>(
-    () => indopak15Data ?? getCachedIndoPak15Page(targetPage),
-  );
-  const [loadingLayout, setLoadingLayout] = useState<boolean>(false);
+  const [localLayout, setLocalLayout] = useState<IndoPak15PageData | null>(() => {
+    if (indopak15Data && indopak15Data.page === targetPage) return indopak15Data;
+    return getCachedIndoPak15Page(targetPage);
+  });
+  const [loadingLayout, setLoadingLayout] = useState<boolean>(() => {
+    if (indopak15Data && indopak15Data.page === targetPage) return false;
+    return !getCachedIndoPak15Page(targetPage);
+  });
+  const [failedPage, setFailedPage] = useState<number | null>(null);
   const [glyphVersion, setGlyphVersion] = useState<number>(0);
   const [pageScale, setPageScale] = useState<number>(1);
   const [scaledHeight, setScaledHeight] = useState<number>(LEAF_HEIGHT);
 
-  const layout = indopak15Data && indopak15Data.page === targetPage ? indopak15Data : localLayout;
+  // Strictly match targetPage so swiping or switching modes NEVER flashes another page's text
+  const layout =
+    indopak15Data && indopak15Data.page === targetPage
+      ? indopak15Data
+      : localLayout && localLayout.page === targetPage
+        ? localLayout
+        : null;
   const activeJuzNumber = layout?.juz ?? pageData.juz;
+  const isWaitingForPage = !layout && failedPage !== targetPage;
 
   useEffect(() => {
     if (indopak15Data && indopak15Data.page === targetPage) {
       setLocalLayout(indopak15Data);
       setLoadingLayout(false);
+      setFailedPage(null);
       prefetchIndoPak15Neighbors(targetPage, language);
       return;
     }
@@ -312,17 +326,24 @@ export function PakistaniHtmlRenderer({
     if (cached) {
       setLocalLayout(cached);
       setLoadingLayout(false);
+      setFailedPage(null);
       prefetchIndoPak15Neighbors(targetPage, language);
       return;
     }
 
     let cancelled = false;
     setLoadingLayout(true);
+    setFailedPage(null);
     fetchIndoPak15Page(targetPage, language).then((data) => {
       if (cancelled) return;
-      setLocalLayout(data);
+      if (data) {
+        setLocalLayout(data);
+        setFailedPage(null);
+        prefetchIndoPak15Neighbors(targetPage, language);
+      } else {
+        setFailedPage(targetPage);
+      }
       setLoadingLayout(false);
-      if (data) prefetchIndoPak15Neighbors(targetPage, language);
     });
 
     return () => {
@@ -353,10 +374,10 @@ export function PakistaniHtmlRenderer({
       const availH = container.clientHeight;
       if (availW <= 0) return;
 
-      const scaleX = Math.max(0.28, (availW - 2) / LEAF_WIDTH);
+      const scaleX = Math.max(0.28, (availW - 8) / LEAF_WIDTH);
       let nextScale = Math.max(0.28, Math.min(1.9, scaleX));
       if (immersionMode && availH > 60) {
-        const scaleY = Math.max(0.28, (availH - 2) / LEAF_HEIGHT);
+        const scaleY = Math.max(0.28, (availH - 10) / LEAF_HEIGHT);
         nextScale = Math.max(0.28, Math.min(2.1, Math.min(scaleX, scaleY)));
       }
       setPageScale(nextScale);
@@ -431,7 +452,12 @@ export function PakistaniHtmlRenderer({
   );
 
   // Trigger verbatim lookup with glyphVersion dependency so titles update once manifest loads
-  const firstSurah = layout?.pageData.surahs[0] ?? pageData.surahs[0];
+  // Avoid flashing Medina's surah header while an IndoPak page is still loading
+  const firstSurah = layout
+    ? layout.pageData.surahs[0]
+    : failedPage === targetPage
+      ? pageData.surahs[0]
+      : undefined;
   const headerSurahArabic = useMemo(
     () => (firstSurah ? getMadina1405SurahTitle(firstSurah.number, firstSurah.nameArabic) : ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -583,7 +609,7 @@ export function PakistaniHtmlRenderer({
             maxWidth: `${LEAF_WIDTH}px`,
             minHeight: `${LEAF_HEIGHT}px`,
             maxHeight: `${LEAF_HEIGHT}px`,
-            padding: '10px 12px 9px 12px',
+            padding: '10px 12px 10px 12px',
             color: inkColor,
             transform: `scale(${pageScale})`,
             transformOrigin: 'center center',
@@ -603,7 +629,7 @@ export function PakistaniHtmlRenderer({
             >
               {headerSurahArabic}
             </span>
-            {loadingLayout && (
+            {(loadingLayout || isWaitingForPage) && (
               <Loader2 className="w-3 h-3 animate-spin text-[#149964] dark:text-[#55e6a5]" />
             )}
             <span
@@ -615,7 +641,7 @@ export function PakistaniHtmlRenderer({
           </div>
 
           {/* Exact 15-Line Pakistani Mushaf Grid Body (identical box dimensions on every page 1..610) */}
-          <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-[12px] py-[4px]">
+          <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-[12px] py-[5px] overflow-hidden">
             {layout ? (
               lineNumbers.map((lineNum) => {
                 const banner = bannerByLine.get(lineNum);
@@ -726,7 +752,7 @@ export function PakistaniHtmlRenderer({
                   </MushafLineRow>
                 );
               })
-            ) : loadingLayout ? (
+            ) : isWaitingForPage || loadingLayout ? (
               <div className="flex-1 flex flex-col justify-between py-2 opacity-40">
                 {lineNumbers.map((l) => (
                   <div
@@ -739,8 +765,8 @@ export function PakistaniHtmlRenderer({
               /* Graceful offline fallback using locally bundled Quran text in Medina 1405H style */
               <div
                 dir="rtl"
-                className="flex-1 flex flex-col justify-center font-madina-1405 text-justify [text-align-last:center]"
-                style={{ fontSize: '20px', lineHeight: 2.02, color: inkColor }}
+                className="flex-1 min-h-0 overflow-y-auto quiet-scroll flex flex-col justify-start font-madina-1405 text-justify [text-align-last:center] py-1"
+                style={{ fontSize: '18.5px', lineHeight: 1.72, color: inkColor }}
               >
                 {pageData.ayahs.map((ayah) => (
                   <span key={`fb-${ayah.number}`}>
@@ -780,7 +806,7 @@ export function PakistaniHtmlRenderer({
           </div>
 
           {/* Bottom Medina 1405H Page Number flanked by exact Medina 1405H Tajweed color key */}
-          <div className="relative z-10 h-[22px] flex items-center justify-between px-2 pt-1 border-t border-[#111111]/12 dark:border-white/12 select-none shrink-0">
+          <div className="relative z-10 h-[26px] mt-[2px] flex items-center justify-between px-2 pt-1 border-t border-[#111111]/12 dark:border-white/12 select-none shrink-0">
             {tajweedColors ? (
               <div className="flex items-center gap-2 text-[8.5px] leading-none font-medium">
                 <span

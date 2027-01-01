@@ -83,6 +83,7 @@ interface MushafStageProps {
   canGoPrev?: boolean;
   canGoNext?: boolean;
   indopakPage?: number;
+  displayPage?: number;
   indopak15Data?: IndoPak15PageData | null;
   madinaLayout?: MadinaLayoutId;
   focusedTajweedRule?: ActiveTajweedRule | null;
@@ -238,6 +239,7 @@ export function MushafStage({
   canGoNext = true,
   indopakPage,
   indopak15Data,
+  displayPage,
   madinaLayout = '1405H',
   focusedTajweedRule = null,
   onSelectTajweedRule,
@@ -787,7 +789,7 @@ export function MushafStage({
           ? `w-full h-full flex-1 min-h-0 justify-center overflow-hidden rounded-none sm:rounded-[16px] border-0 sm:border sm:border-[#e5e7eb] dark:sm:border-[#262626] px-0.5 sm:px-2 ${
               showTajweedMarginKey && viewMode !== 'pakistani-html'
                 ? 'pt-3 pb-0 lg:pt-0.5'
-                : 'py-0'
+                : 'py-0.5'
             }`
           : 'mushaf-frame rounded-xl border border-[#e5e7eb] dark:border-[#2a2a2a] px-3 sm:px-5 lg:px-6 pt-3 pb-4'
       }`}
@@ -882,7 +884,7 @@ export function MushafStage({
       {immersionMode && showTajweedMarginKey && (
         <>
           {viewMode !== 'pakistani-html' && (
-            <div className="lg:hidden absolute top-0.5 inset-x-1 z-20 flex items-center justify-center gap-1.5 overflow-x-auto quiet-scroll px-1 py-0.5">
+            <div className="lg:hidden absolute top-0.5 inset-x-1 z-20 flex items-center justify-start sm:justify-center gap-1 overflow-x-auto quiet-scroll px-2 py-0.5">
               {TAJWEED_RULES_ORDER.map((rule) => {
                 const meta = getTajweedRuleMeta(rule);
                 const loc = meta[language];
@@ -1176,7 +1178,7 @@ export function MushafStage({
         {viewMode === 'medina' && !qmhFailed && (
           <div className={`relative ${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}`}>
             <MadinaHtmlRenderer
-              page={pageData.page}
+              page={displayPage ?? pageData.page}
               pageData={pageData}
               isDark={isDark}
               madinaLayout={madinaLayout}

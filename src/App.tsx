@@ -2011,7 +2011,7 @@ export default function App() {
       <main
         className={`flex-1 w-full mx-auto ${
           isMushafFullScreen
-            ? 'min-h-0 max-w-[820px] lg:max-w-none px-0 sm:px-2 lg:px-4 pb-[58px] lg:pb-3 flex flex-col overflow-hidden'
+            ? 'min-h-0 max-w-[820px] lg:max-w-none px-0 sm:px-2 lg:px-4 pb-[calc(68px+env(safe-area-inset-bottom))] lg:pb-3 flex flex-col overflow-hidden'
             : 'max-w-[1680px] px-2 sm:px-4 md:px-6 pt-2 pb-[84px]'
         }`}
       >
@@ -2062,7 +2062,7 @@ export default function App() {
 
         {activeSection === 'mushaf' && (
           <div className="flex-1 min-h-0 w-full flex flex-col lg:grid lg:grid-cols-12 lg:gap-4">
-            <div className="flex-1 min-h-0 flex flex-col lg:col-span-7 xl:col-span-7 lg:pb-[56px]">
+            <div className="flex-1 min-h-0 flex flex-col lg:col-span-7 xl:col-span-7 lg:pb-[64px]">
               <MushafStage
                 t={t}
                 language={language}
@@ -2094,6 +2094,7 @@ export default function App() {
                 isSpeakingTts={isGeneratingTts || isPlayingTts}
                 immersionMode
                 indopakPage={indopakPage}
+                displayPage={activeDisplayPage}
                 indopak15Data={isPakistaniHtmlView ? indopak15Page : null}
                 madinaLayout={settings.madinaLayout || '1405H'}
                 focusedTajweedRule={focusedTajweedRule}

@@ -139,6 +139,9 @@ export function MadinaHtmlRenderer({
   const [failed, setFailed] = useState(false);
   const [pageScale, setPageScale] = useState<number>(1);
   const pageScaleRef = useRef<number>(1);
+  const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const offsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [measuredPage, setMeasuredPage] = useState<number | null>(null);
   const [natSize, setNatSize] = useState<{ w: number; h: number } | null>(null);
 
   // Load bundled offline Madina engine (1405H or 1441H) once
@@ -159,13 +162,17 @@ export function MadinaHtmlRenderer({
     };
   }, [madinaLayout, onReadyFailed]);
 
-  // Measure container width+height AND the true unscaled rendered 15-line page box
-  // (including overflowing ayah rosettes and diacritics) so BOTH left and right edges
-  // always fit centered on ONE screen with balanced margins.
+  // Measure container width+height AND the true unscaled rendered 15-line page ink box
+  // (using the real <quran-madina-html-line> tag + every word span so RTL leftward overflow
+  // on Android WebView / HarfBuzz is always captured, scaled down, and dead-centered).
   useEffect(() => {
     const container = containerRef.current;
     const host = tagRef.current;
     if (!container || !ready || !host) return;
+
+    // Reset stale centering offset cleanly whenever switching pages
+    offsetRef.current = { x: 0, y: 0 };
+    setOffset((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
 
     let rafId = 0;
     const recalc = () => {
@@ -173,8 +180,18 @@ export function MadinaHtmlRenderer({
       const availH = container.clientHeight;
       if (availW <= 0) return;
 
+      const cRect = container.getBoundingClientRect();
+      const conCenterX = cRect.left + availW / 2;
+      const conCenterY = cRect.top + availH / 2;
       const curScale = pageScaleRef.current > 0 ? pageScaleRef.current : 1;
-      const lines = host.querySelectorAll<HTMLElement>('.quran-madina-html-line');
+      const curOff = offsetRef.current;
+
+      // Engine creates <quran-madina-html-line> custom element tags (NOT a CSS class!)
+      const lines = host.querySelectorAll<HTMLElement>(
+        'quran-madina-html-line, .quran-madina-html-line',
+      );
+      if (lines.length === 0) return;
+
       let maxLineW = 0;
       let minLeft = Infinity;
       let maxRight = -Infinity;
@@ -182,17 +199,23 @@ export function MadinaHtmlRenderer({
       let maxBottom = -Infinity;
       const rawMetrics: { w: number; words: number; chars: number; isHeader: boolean; preview: string }[] = [];
 
-      lines.forEach((ln) => {
-        const w = Math.max(ln.offsetWidth, ln.scrollWidth);
-        maxLineW = Math.max(maxLineW, w);
-        const r = ln.getBoundingClientRect();
+      const includeRect = (r: DOMRect) => {
         if (r.width > 0 && r.height > 0) {
           minLeft = Math.min(minLeft, r.left);
           maxRight = Math.max(maxRight, r.right);
           minTop = Math.min(minTop, r.top);
           maxBottom = Math.max(maxBottom, r.bottom);
         }
+      };
+
+      lines.forEach((ln) => {
+        const w = Math.max(ln.offsetWidth, ln.scrollWidth);
+        maxLineW = Math.max(maxLineW, w);
+        includeRect(ln.getBoundingClientRect());
+
         const wordEls = ln.querySelectorAll<HTMLElement>('.quran-madina-html-word');
+        wordEls.forEach((we) => includeRect(we.getBoundingClientRect()));
+
         const text = (ln.textContent || '').trim();
         const isHeader = Boolean(ln.querySelector('.quran-madina-html-sura-start'));
         rawMetrics.push({
@@ -220,11 +243,10 @@ export function MadinaHtmlRenderer({
       }
 
       const contentEl = (host.firstElementChild as HTMLElement | null) ?? host;
-      const rect = host.getBoundingClientRect();
-      const bboxW =
-        Number.isFinite(minLeft) && Number.isFinite(maxRight) && maxRight > minLeft
-          ? (maxRight - minLeft) / curScale
-          : 0;
+      const hostRect = host.getBoundingClientRect();
+      const hasBbox =
+        Number.isFinite(minLeft) && Number.isFinite(maxRight) && maxRight > minLeft;
+      const bboxW = hasBbox ? (maxRight - minLeft) / curScale : 0;
       const bboxH =
         Number.isFinite(minTop) && Number.isFinite(maxBottom) && maxBottom > minTop
           ? (maxBottom - minTop) / curScale
@@ -238,7 +260,7 @@ export function MadinaHtmlRenderer({
           contentEl.offsetWidth,
           host.scrollWidth,
           host.offsetWidth,
-          rect.width > 0 ? rect.width / curScale : 0,
+          hostRect.width > 0 ? hostRect.width / curScale : 0,
         ),
       );
       const natH = Math.ceil(
@@ -248,32 +270,54 @@ export function MadinaHtmlRenderer({
           contentEl.offsetHeight,
           host.scrollHeight,
           host.offsetHeight,
-          rect.height > 0 ? rect.height / curScale : 0,
+          hostRect.height > 0 ? hostRect.height / curScale : 0,
         ),
       );
       if (natW <= 0 || natH <= 0) return;
 
       setNatSize((prev) => (prev && prev.w === natW && prev.h === natH ? prev : { w: natW, h: natH }));
 
-      const safePadX = 16; // Balanced breathing room on both left & right edges
-      const safePadY = 6;
+      // Tiny balanced breathing margin (~5px left & 5px right, 4px top & bottom)
+      const safePadX = 10;
+      const safePadY = 8;
       const scaleX = Math.max(0.25, (availW - safePadX) / natW);
       const nextScale =
         fitToContainer && availH > 40
           ? Math.max(0.25, Math.min(2.1, Math.min(scaleX, (availH - safePadY) / natH)))
           : Math.max(0.25, Math.min(2.1, scaleX));
 
+      // Re-center the ACTUAL rendered ink bounding box horizontally (fixes RTL leftward drift!)
+      let nextOffX = curOff.x;
+      let nextOffY = curOff.y;
+      if (hasBbox) {
+        const visCenterX = (minLeft + maxRight) / 2;
+        const visCenterY = (minTop + maxBottom) / 2;
+        const unscaledDistX = (visCenterX - (conCenterX + curOff.x)) / curScale;
+        const unscaledDistY = (visCenterY - (conCenterY + curOff.y)) / curScale;
+        const maxOffX = availW * 0.35;
+        const maxOffY = availH * 0.25;
+        nextOffX = Math.max(-maxOffX, Math.min(maxOffX, -unscaledDistX * nextScale));
+        nextOffY = Math.max(-maxOffY, Math.min(maxOffY, -unscaledDistY * nextScale));
+      }
+
       if (Math.abs(nextScale - pageScaleRef.current) > 0.004) {
         pageScaleRef.current = nextScale;
         setPageScale(nextScale);
       }
+      if (
+        Math.abs(nextOffX - curOff.x) > 0.75 ||
+        Math.abs(nextOffY - curOff.y) > 0.75
+      ) {
+        offsetRef.current = { x: nextOffX, y: nextOffY };
+        setOffset({ x: nextOffX, y: nextOffY });
+      }
+      setMeasuredPage(page);
     };
 
     const scheduleRecalc = () => {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         recalc();
-        // Re-check once more after custom font metrics settle
         rafId = requestAnimationFrame(recalc);
       });
     };
@@ -292,10 +336,15 @@ export function MadinaHtmlRenderer({
         if (!cancelled) scheduleRecalc();
       });
     }
+    const onFontsDone = () => {
+      if (!cancelled) scheduleRecalc();
+    };
+    document.fonts?.addEventListener?.('loadingdone', onFontsDone);
 
-    const t1 = window.setTimeout(scheduleRecalc, 140);
-    const t2 = window.setTimeout(scheduleRecalc, 480);
-    const t3 = window.setTimeout(scheduleRecalc, 950);
+    const t1 = window.setTimeout(scheduleRecalc, 120);
+    const t2 = window.setTimeout(scheduleRecalc, 380);
+    const t3 = window.setTimeout(scheduleRecalc, 800);
+    const t4 = window.setTimeout(scheduleRecalc, 1400);
 
     return () => {
       cancelled = true;
@@ -303,8 +352,10 @@ export function MadinaHtmlRenderer({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
+      window.clearTimeout(t4);
       ro.disconnect();
       mo.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', onFontsDone);
     };
   }, [fitToContainer, onLineMetricsChange, page, ready]);
 
@@ -320,19 +371,21 @@ export function MadinaHtmlRenderer({
 
   const wordMap = useMemo(() => {
     const map = new Map<string, QuranWord>();
+    if (pageData.page !== page) return map;
     for (const ayah of pageData.ayahs) {
       for (const w of ayah.words) map.set(w.id, w);
     }
     return map;
-  }, [pageData]);
+  }, [page, pageData]);
 
   const ayahGlobalByKey = useMemo(() => {
     const map = new Map<string, number>();
+    if (pageData.page !== page) return map;
     for (const ayah of pageData.ayahs) {
       map.set(`${ayah.surahNumber}:${ayah.numberInSurah}`, ayah.number);
     }
     return map;
-  }, [pageData]);
+  }, [page, pageData]);
 
   const historicalMistakeIds = useMemo(() => {
     const set = new Set<string>();
@@ -568,7 +621,9 @@ export function MadinaHtmlRenderer({
       ) : (
         <div
           dir="rtl"
-          className="absolute left-1/2 top-1/2 w-max max-w-none flex items-center justify-center"
+          className={`absolute left-1/2 top-1/2 w-max max-w-none flex items-center justify-center transition-opacity duration-100 ${
+            measuredPage === page ? 'opacity-100' : 'opacity-0'
+          }`}
           style={
             {
               width: 'max-content',
@@ -581,7 +636,7 @@ export function MadinaHtmlRenderer({
               '--qmh-highlight-text': isDark ? '#f2f2f2' : '#111111',
               '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
               fontSize: `${BASE_QMH_FONT}px`,
-              transform: `translate(-50%, -50%) scale(${pageScale})`,
+              transform: `translate(calc(-50% + ${offset.x.toFixed(1)}px), calc(-50% + ${offset.y.toFixed(1)}px)) scale(${pageScale})`,
               transformOrigin: 'center center',
             } as React.CSSProperties
           }

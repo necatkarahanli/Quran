@@ -112,6 +112,22 @@ html.dark:not([data-reading-theme="dusk"]) {
   text-rendering: optimizeLegibility;
 }
 
+/* Override engine inline style resets so RTL lines never clip on the left in Android WebView */
+quran-madina-html {
+  overflow: visible !important;
+  box-sizing: content-box !important;
+  margin: 0 auto !important;
+  padding: 0 6px !important;
+  -webkit-text-size-adjust: 100% !important;
+  text-size-adjust: 100% !important;
+}
+
+quran-madina-html-line {
+  overflow: visible !important;
+  -webkit-text-size-adjust: 100% !important;
+  text-size-adjust: 100% !important;
+}
+
 /* Exact authentic Medina Mushaf 1405H Surah header ornamental stencil (same SVG as quran-madina-html) */
 .medina-1405-sura-frame {
   position: relative;
