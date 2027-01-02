@@ -155,6 +155,10 @@ export default function App() {
   );
   const handleChangeViewMode = useCallback((next: ViewMode) => {
     setViewModeState(next);
+    if (next !== 'mahfuz') {
+      mahfuzContinuousRef.current = false;
+      setMahfuzActivePageData(null);
+    }
     setUserState((prev) => ({ ...prev, defaultViewMode: next }));
   }, []);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('read');
@@ -189,11 +193,24 @@ export default function App() {
 
   // Authentic 15-line Pakistani Mushaf (610 pages, word-level lines 1..15)
   const [indopak15Page, setIndopak15Page] = useState<IndoPak15PageData | null>(null);
+  // Active 2-page sliding window emitted by Mahfuz continuous reading so live mic matches scrolled Surah/Juz
+  const [mahfuzActivePageData, setMahfuzActivePageData] = useState<QuranPageData | null>(null);
+  const mahfuzContinuousRef = useRef<boolean>(false);
   const isPakistaniHtmlView = viewMode === 'pakistani-html';
   const recitationPageData =
     isPakistaniHtmlView && indopak15Page?.page === indopakPage
       ? indopak15Page.pageData
-      : pageData;
+      : viewMode === 'mahfuz' && mahfuzActivePageData
+        ? mahfuzActivePageData
+        : pageData;
+
+  const handleMahfuzActiveDataChange = useCallback(
+    (next: QuranPageData | null, isContinuous: boolean) => {
+      mahfuzContinuousRef.current = isContinuous;
+      setMahfuzActivePageData(next);
+    },
+    [],
+  );
 
   // Recitation / alignment state
   const [focusedAyahNumber, setFocusedAyahNumber] = useState<number | null>(null);
@@ -1011,11 +1028,13 @@ export default function App() {
           }
 
           // Auto-advance to next Mushaf page when current page finishes accurately while reading/memorizing
+          // (Skip forced jump in continuous Mahfuz Surah/Juz scroll where the reader already spans pages smoothly)
           if (
             live.allCompleted &&
             !live.stoppedAtWordId &&
             focusedAyahRef.current === null &&
-            autoAdvanceGuardPageRef.current !== activeData.page
+            autoAdvanceGuardPageRef.current !== activeData.page &&
+            !(viewModeRef.current === 'mahfuz' && mahfuzContinuousRef.current)
           ) {
             const vm = viewModeRef.current;
             const isIndo =
@@ -1935,34 +1954,46 @@ export default function App() {
       {isMushafFullScreen && (
         <header dir="ltr" className="shrink-0 z-30 pt-[env(safe-area-inset-top)] px-2 sm:px-3 lg:px-4">
           <div className="relative mx-auto flex h-[34px] max-w-[780px] lg:max-w-none items-center justify-center">
-            {viewMode === 'medina' && (
-              <button
-                type="button"
-                onClick={() => setAnalyzerOpen(true)}
-                aria-label={
-                  language === 'ug'
-                    ? 'مەدىنە مۇسھەپ تەھلىلى'
-                    : language === 'ar'
-                      ? 'تحليل المصحف'
+            <button
+              type="button"
+              onClick={() => setAnalyzerOpen(true)}
+              aria-label={
+                language === 'ug'
+                  ? 'مۇسھەپ تەھلىلى'
+                  : language === 'ar'
+                    ? 'تحليل المصحف'
+                    : language === 'en'
+                      ? 'Mushaf Analyzer'
+                      : 'Mushaf Analizi'
+              }
+              title={
+                language === 'ug'
+                  ? 'مۇسھەپ تەھلىلى'
+                  : language === 'ar'
+                    ? 'تحليل المصحف'
+                    : language === 'en'
+                      ? 'Mushaf Analyzer'
+                      : 'Mushaf Analizi'
+              }
+              className="absolute left-0 top-1/2 -translate-y-1/2 h-8 px-2 rounded-full inline-flex items-center gap-1 bg-black/[0.05] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[#1f2937] dark:text-[#f4f4f5] text-[10px] font-semibold tabular-nums transition-colors cursor-pointer"
+            >
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {viewMode === 'medina'
+                  ? settings.madinaLayout || '1405H'
+                  : viewMode === 'pakistani-html' || isIndoPakView
+                    ? '15'
+                    : viewMode === 'mahfuz'
+                      ? 'Mahfuz'
                       : language === 'en'
-                        ? 'Mushaf Analyzer'
-                        : 'Mushaf Analizi'
-                }
-                title={
-                  language === 'ug'
-                    ? 'مەدىنە مۇسھەپ تەھلىلى'
-                    : language === 'ar'
-                      ? 'تحليل المصحف'
-                      : language === 'en'
-                        ? 'Mushaf Analyzer'
-                        : 'Mushaf Analizi'
-                }
-                className="absolute left-0 top-1/2 -translate-y-1/2 h-8 px-2 rounded-full inline-flex items-center gap-1 bg-black/[0.05] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[#1f2937] dark:text-[#f4f4f5] text-[10px] font-semibold tabular-nums transition-colors cursor-pointer"
-              >
-                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">{settings.madinaLayout || '1405H'}</span>
-              </button>
-            )}
+                        ? 'Stats'
+                        : language === 'ar'
+                          ? 'تحليل'
+                          : language === 'ug'
+                            ? 'تەھلىل'
+                            : 'Analiz'}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -2011,7 +2042,7 @@ export default function App() {
       <main
         className={`flex-1 w-full mx-auto ${
           isMushafFullScreen
-            ? 'min-h-0 max-w-[820px] lg:max-w-none px-0 sm:px-2 lg:px-4 pb-[calc(68px+env(safe-area-inset-bottom))] lg:pb-3 flex flex-col overflow-hidden'
+            ? 'min-h-0 max-w-[820px] lg:max-w-none px-0 sm:px-2 lg:px-4 pb-[calc(48px+env(safe-area-inset-bottom))] lg:pb-3 flex flex-col overflow-hidden'
             : 'max-w-[1680px] px-2 sm:px-4 md:px-6 pt-2 pb-[84px]'
         }`}
       >
@@ -2061,8 +2092,8 @@ export default function App() {
         )}
 
         {activeSection === 'mushaf' && (
-          <div className="flex-1 min-h-0 w-full flex flex-col lg:grid lg:grid-cols-12 lg:gap-4">
-            <div className="flex-1 min-h-0 flex flex-col lg:col-span-7 xl:col-span-7 lg:pb-[64px]">
+          <div className="flex-1 min-h-0 h-full w-full flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
+            <div className="flex-1 min-h-0 h-full flex flex-col lg:col-span-7 xl:col-span-7 lg:pb-[48px] overflow-hidden">
               <MushafStage
                 t={t}
                 language={language}
@@ -2106,6 +2137,8 @@ export default function App() {
                 canGoPrev={activeDisplayPage > 1}
                 canGoNext={activeDisplayPage < activeMaxPage}
                 onOpenAyahMenu={setAyahMenuTarget}
+                isRecording={isRecording}
+                onMahfuzActiveDataChange={handleMahfuzActiveDataChange}
               />
             </div>
 
@@ -2569,26 +2602,6 @@ export default function App() {
                 </button>
               </div>
             </div>
-
-            {/* Whisper-thin color key tucked along the bottom margin edge of the Mushaf */}
-            <div className="flex items-center justify-center gap-3 text-[8.5px] leading-none font-medium text-[#52525b]/68 dark:text-[#a1a1aa]/65 select-none">
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2 h-[2px] rounded-full bg-[#16a34a]" />
-                {t.labels.correct}
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2 h-[2px] rounded-full bg-[#ef4444]" />
-                {t.labels.wrong}
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2 h-[2px] rounded-full bg-[#eab308]" />
-                {t.labels.skipped}
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="w-2 h-[2px] rounded-full bg-[#7c3aed]" />
-                {t.labels.legendUnclear}
-              </span>
-            </div>
           </div>
         </div>
       )}
@@ -2731,10 +2744,12 @@ export default function App() {
           onClose={() => setAnalyzerOpen(false)}
           language={language}
           isDark={theme === 'dark'}
+          viewMode={viewMode}
+          displayPage={activeDisplayPage}
           pageData={recitationPageData}
           madinaLayout={settings.madinaLayout || '1405H'}
           onChangeMadinaLayout={handleChangeMadinaLayout}
-          lineMetrics={madinaLineMetrics}
+          lineMetrics={viewMode === 'medina' ? madinaLineMetrics : []}
           focusedTajweedRule={focusedTajweedRule}
           onSelectTajweedRule={setFocusedTajweedRule}
         />

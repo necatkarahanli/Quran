@@ -9,7 +9,7 @@ import {
   getWordTajweedRule,
   type ActiveTajweedRule,
 } from '../utils/tajweed';
-import type { Language, MadinaLayoutId, QuranPageData } from '../types';
+import type { Language, MadinaLayoutId, QuranPageData, ViewMode } from '../types';
 
 export interface MadinaLineMetric {
   lineNumber: number;
@@ -26,6 +26,8 @@ interface MushafAnalyzerSheetProps {
   onClose: () => void;
   language: Language;
   isDark: boolean;
+  viewMode: ViewMode;
+  displayPage?: number;
   pageData: QuranPageData;
   madinaLayout: MadinaLayoutId;
   onChangeMadinaLayout: (layout: MadinaLayoutId) => void;
@@ -34,11 +36,22 @@ interface MushafAnalyzerSheetProps {
   onSelectTajweedRule: (rule: ActiveTajweedRule | null) => void;
 }
 
+function getCompactQuarterLabel(quarterInHizb: 0 | 1 | 2 | 3, language: Language): string {
+  if (quarterInHizb === 0) {
+    return language === 'ar' ? 'بداية' : language === 'ug' ? 'باش' : language === 'en' ? 'Start' : 'Baş';
+  }
+  if (quarterInHizb === 1) return '1/4';
+  if (quarterInHizb === 2) return '1/2';
+  return '3/4';
+}
+
 export function MushafAnalyzerSheet({
   open,
   onClose,
   language,
   isDark,
+  viewMode,
+  displayPage,
   pageData,
   madinaLayout,
   onChangeMadinaLayout,
@@ -46,7 +59,11 @@ export function MushafAnalyzerSheet({
   focusedTajweedRule,
   onSelectTajweedRule,
 }: MushafAnalyzerSheetProps) {
-  const { hizb, quarter } = useMemo(() => getHizbForPage(pageData.page), [pageData.page]);
+  const effectivePage = displayPage ?? pageData.page;
+  const { hizb, quarter } = useMemo(
+    () => getHizbForPage(Math.min(604, Math.max(1, pageData.page))),
+    [pageData.page],
+  );
 
   const stats = useMemo(() => {
     const ruleCounts: Record<ActiveTajweedRule, number> = {
@@ -84,6 +101,21 @@ export function MushafAnalyzerSheet({
     .map((s) => getSurahLocalizedName(s.number, language, s.englishName))
     .join(' · ');
 
+  const isFixed15Line =
+    viewMode === 'medina' ||
+    viewMode === 'pakistani-html' ||
+    viewMode === 'indopak-original' ||
+    viewMode === 'indopak-clean';
+
+  const lineOrAyahMetric = isFixed15Line
+    ? { label: pick('Satır', 'قۇر', 'سطور', 'Lines'), value: lineMetrics.length || 15 }
+    : { label: pick('Ayet', 'ئايەت', 'آيات', 'Ayahs'), value: pageData.ayahs.length };
+
+  const titleText =
+    viewMode === 'medina'
+      ? pick('Medine Mushaf Analizi', 'مەدىنە مۇسھەپ تەھلىلى', 'تحليل مصحف المدينة', 'Madinah Mushaf Analyzer')
+      : pick('Mushaf Analizi', 'مۇسھەپ تەھلىلى', 'تحليل المصحف', 'Mushaf Analyzer');
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
@@ -92,42 +124,59 @@ export function MushafAnalyzerSheet({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={pick('Medine Mushaf Analizi', 'مەدىنە مۇسھەپ تەھلىلى', 'تحليل مصحف المدينة', 'Madinah Mushaf Analyzer')}
+        aria-label={titleText}
         onClick={(e) => e.stopPropagation()}
         dir={language === 'ug' || language === 'ar' ? 'rtl' : 'ltr'}
-        className="w-full sm:max-w-[520px] max-h-[88vh] overflow-y-auto quiet-scroll rounded-t-[28px] sm:rounded-[24px] bg-[#f6f7f8] dark:bg-[#191919] text-[#141414] dark:text-[#f2f2f2] shadow-2xl pb-6"
+        className="w-full sm:max-w-[520px] max-h-[88vh] overflow-y-auto quiet-scroll rounded-t-[28px] sm:rounded-[24px] shadow-2xl pb-6"
+        style={{
+          backgroundColor: 'var(--rt-app-bg)',
+          color: 'var(--rt-text)',
+        }}
       >
         <div className="pt-2.5 pb-1 flex justify-center sm:hidden">
           <span className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />
         </div>
 
-        <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-black/8 dark:border-white/10">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#0e623f]/12 dark:bg-[#55e6a5]/18 flex items-center justify-center text-[#0e623f] dark:text-[#55e6a5]">
+        <div
+          className="flex items-center justify-between px-5 pt-3 pb-3 border-b"
+          style={{ borderColor: 'var(--rt-border)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0e623f]/12 dark:bg-[#55e6a5]/18 flex items-center justify-center text-[#0e623f] dark:text-[#55e6a5] shrink-0">
               <BarChart3 className="w-4.5 h-4.5" />
             </div>
-            <div>
-              <h2 className="text-[17px] font-bold leading-tight">
-                {pick('Medine Mushaf Analizi', 'مەدىنە مۇسھەپ تەھلىلى', 'تحليل مصحف المدينة', 'Madinah Mushaf Analyzer')}
-              </h2>
-              <p className="text-xs text-[#6b7280] dark:text-[#9ca3af] tabular-nums">
-                {pick('Sayfa', 'بەت', 'صفحة', 'Page')} {pageData.page} · {surahNames}
+            <div className="min-w-0">
+              <h2 className="text-[17px] font-bold leading-tight truncate">{titleText}</h2>
+              <p
+                className="text-xs tabular-nums truncate"
+                style={{ color: 'var(--rt-text-muted)' }}
+              >
+                {pick('Sayfa', 'بەت', 'صفحة', 'Page')} {effectivePage} · {surahNames}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/6 dark:hover:bg-white/10 cursor-pointer"
+            className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/6 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="px-4 pt-4 space-y-4">
-          {/* Edition Switcher: 1405H Classic vs 1441H DigitalKhatt-analyzed New Edition */}
-          <div className="rounded-2xl bg-white dark:bg-[#222222] border border-black/6 dark:border-white/8 p-3.5 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#52525b] dark:text-[#a1a1aa]">
+          {/* Edition Switcher: 1405H Classic vs 1441H New Edition (available across all Mushafs) */}
+          <div
+            className="rounded-2xl border p-3.5 space-y-2.5"
+            style={{
+              backgroundColor: 'var(--rt-surface)',
+              borderColor: 'var(--rt-border)',
+            }}
+          >
+            <div
+              className="flex items-center gap-2 text-xs font-semibold"
+              style={{ color: 'var(--rt-text-muted)' }}
+            >
               <BookOpen className="w-3.5 h-3.5" />
               <span>{pick('Medine Mushaf Baskısı', 'مەدىنە مۇسھەپ نەشرى', 'طبعة مصحف المدينة', 'Madinah Mushaf Edition')}</span>
             </div>
@@ -153,14 +202,18 @@ export function MushafAnalyzerSheet({
                     className={`relative rounded-xl border px-3 py-2.5 text-start transition-colors cursor-pointer ${
                       active
                         ? 'border-[#26c485] bg-[#26c485]/10 dark:bg-[#55e6a5]/14'
-                        : 'border-black/8 dark:border-white/10 hover:bg-black/3 dark:hover:bg-white/4'
+                        : 'hover:bg-black/3 dark:hover:bg-white/4'
                     }`}
+                    style={!active ? { borderColor: 'var(--rt-border)' } : undefined}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold tabular-nums">{ed.title}</span>
                       {active && <Check className="w-4 h-4 text-[#0e623f] dark:text-[#55e6a5]" />}
                     </div>
-                    <div className="text-[11px] text-[#6b7280] dark:text-[#9ca3af] mt-0.5 leading-snug">
+                    <div
+                      className="text-[11px] mt-0.5 leading-snug"
+                      style={{ color: 'var(--rt-text-muted)' }}
+                    >
                       {ed.desc}
                     </div>
                   </button>
@@ -172,17 +225,30 @@ export function MushafAnalyzerSheet({
           {/* Key Page Structure Metrics */}
           <div className="grid grid-cols-4 gap-2">
             {[
-              { label: pick('Cüz', 'پارە', 'الجزء', 'Juz'), value: pageData.juz },
-              { label: pick('Hizb', 'ھىزب', 'الحزب', 'Hizb'), value: `${hizb.number}` },
-              { label: pick('Rub', 'چارەك', 'الربع', 'Rub'), value: getQuarterLabel(quarter.quarterInHizb, language) },
-              { label: pick('Satır', 'قۇر', 'سطور', 'Lines'), value: lineMetrics.length || 15 },
+              { label: pick('Cüz', 'پارە', 'الجزء', 'Juz'), value: pageData.juz, title: undefined },
+              { label: pick('Hizb', 'ھىزب', 'الحزب', 'Hizb'), value: `${hizb.number}`, title: undefined },
+              {
+                label: pick('Rub', 'چارەك', 'الربع', 'Rub'),
+                value: getCompactQuarterLabel(quarter.quarterInHizb, language),
+                title: getQuarterLabel(quarter.quarterInHizb, language),
+              },
+              { label: lineOrAyahMetric.label, value: lineOrAyahMetric.value, title: undefined },
             ].map((item) => (
               <div
                 key={item.label}
-                className="rounded-xl bg-white dark:bg-[#222222] border border-black/6 dark:border-white/8 px-2 py-2.5 text-center"
+                title={item.title}
+                className="rounded-xl border px-2 py-2.5 text-center"
+                style={{
+                  backgroundColor: 'var(--rt-surface)',
+                  borderColor: 'var(--rt-border)',
+                }}
               >
-                <div className="text-[11px] text-[#6b7280] dark:text-[#9ca3af]">{item.label}</div>
-                <div className="mt-0.5 text-sm font-bold tabular-nums truncate">{item.value}</div>
+                <div className="text-[11px]" style={{ color: 'var(--rt-text-muted)' }}>
+                  {item.label}
+                </div>
+                <div className="mt-0.5 text-sm font-bold tabular-nums whitespace-nowrap">
+                  {item.value}
+                </div>
               </div>
             ))}
           </div>
@@ -195,9 +261,15 @@ export function MushafAnalyzerSheet({
             ].map((item) => (
               <div
                 key={item.label}
-                className="rounded-xl bg-white dark:bg-[#222222] border border-black/6 dark:border-white/8 px-2 py-2 text-center"
+                className="rounded-xl border px-2 py-2 text-center"
+                style={{
+                  backgroundColor: 'var(--rt-surface)',
+                  borderColor: 'var(--rt-border)',
+                }}
               >
-                <div className="text-[11px] text-[#6b7280] dark:text-[#9ca3af]">{item.label}</div>
+                <div className="text-[11px]" style={{ color: 'var(--rt-text-muted)' }}>
+                  {item.label}
+                </div>
                 <div className="text-sm font-semibold tabular-nums text-[#0e623f] dark:text-[#55e6a5]">
                   {item.value}
                 </div>
@@ -206,9 +278,18 @@ export function MushafAnalyzerSheet({
           </div>
 
           {/* 7-Rule Tajweed Density & Quick Spotlight */}
-          <div className="rounded-2xl bg-white dark:bg-[#222222] border border-black/6 dark:border-white/8 p-3.5 space-y-2.5">
+          <div
+            className="rounded-2xl border p-3.5 space-y-2.5"
+            style={{
+              backgroundColor: 'var(--rt-surface)',
+              borderColor: 'var(--rt-border)',
+            }}
+          >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#52525b] dark:text-[#a1a1aa]">
+              <div
+                className="flex items-center gap-2 text-xs font-semibold"
+                style={{ color: 'var(--rt-text-muted)' }}
+              >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{pick('Bu Sayfadaki 7 Tecvid Kuralı', 'بۇ بەتتىكى 7 تەجۋىد قائىدىسى', 'أحكام التجويد السبعة في الصفحة', '7 Tajweed Rules on This Page')}</span>
               </div>
@@ -237,8 +318,9 @@ export function MushafAnalyzerSheet({
                     className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-start transition-colors cursor-pointer ${
                       active
                         ? 'border-[#26c485] bg-[#26c485]/10 dark:bg-[#55e6a5]/14'
-                        : 'border-black/6 dark:border-white/8 hover:bg-black/3 dark:hover:bg-white/4'
+                        : 'hover:bg-black/3 dark:hover:bg-white/4'
                     }`}
+                    style={!active ? { borderColor: 'var(--rt-border)' } : undefined}
                   >
                     <span className="inline-flex items-center gap-1.5 min-w-0">
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: hex }} />
@@ -251,17 +333,29 @@ export function MushafAnalyzerSheet({
             </div>
           </div>
 
-          {/* Line-by-line Justification & Density Breakdown (DigitalKhatt-inspired) */}
+          {/* Line-by-line Justification & Density Breakdown (when measured in Medina layout) */}
           {lineMetrics.length > 0 && (
-            <div className="rounded-2xl bg-white dark:bg-[#222222] border border-black/6 dark:border-white/8 p-3.5 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#52525b] dark:text-[#a1a1aa]">
+            <div
+              className="rounded-2xl border p-3.5 space-y-2.5"
+              style={{
+                backgroundColor: 'var(--rt-surface)',
+                borderColor: 'var(--rt-border)',
+              }}
+            >
+              <div
+                className="flex items-center gap-2 text-xs font-semibold"
+                style={{ color: 'var(--rt-text-muted)' }}
+              >
                 <Layers className="w-3.5 h-3.5" />
                 <span>{pick('Satır Bazlı Hizalama & Yoğunluk', 'قۇر بويىچە توغرىلىنىش', 'تحليل الأسطر والضبط', 'Line-by-Line Justification')}</span>
               </div>
               <div className="space-y-1.5 max-h-[220px] overflow-y-auto quiet-scroll pe-1">
                 {lineMetrics.map((ln) => (
                   <div key={ln.lineNumber} className="flex items-center gap-2.5 text-xs">
-                    <span className="w-6 text-[11px] font-semibold tabular-nums text-[#6b7280] dark:text-[#9ca3af] shrink-0">
+                    <span
+                      className="w-6 text-[11px] font-semibold tabular-nums shrink-0"
+                      style={{ color: 'var(--rt-text-muted)' }}
+                    >
                       {ln.lineNumber}
                     </span>
                     <div className="flex-1 min-w-0 space-y-0.5">
@@ -272,7 +366,10 @@ export function MushafAnalyzerSheet({
                         >
                           {ln.preview || '—'}
                         </span>
-                        <span className="text-[10px] tabular-nums text-[#6b7280] dark:text-[#9ca3af] shrink-0">
+                        <span
+                          className="text-[10px] tabular-nums shrink-0"
+                          style={{ color: 'var(--rt-text-muted)' }}
+                        >
                           {ln.isHeader
                             ? pick('Başlık', 'سۈرە ماۋزۇسى', 'عنوان', 'Header')
                             : `${ln.wordCount} ${pick('kelime', 'سۆز', 'كلمة', 'w')} · ${Math.round(ln.fillRatio * 100)}%`}

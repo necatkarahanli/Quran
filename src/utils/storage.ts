@@ -259,11 +259,11 @@ export function loadUserState(): UserState {
 
     const validViewModes: ViewMode[] = [
       'medina',
+      'mahfuz',
       'pakistani-html',
       'indopak-original',
       'indopak-clean',
       'adaptive',
-      'ayah',
       'word',
     ];
     const validDefaultViewMode: ViewMode =

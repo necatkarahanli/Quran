@@ -119,9 +119,7 @@ export function WorkspaceToolbar({
             ? '1405'
             : viewMode === 'adaptive'
               ? t.views.adaptive.split(' ')[0]
-              : viewMode === 'ayah'
-                ? t.views.ayah.split(' ')[0]
-                : t.views.word.split(' ')[0]}
+              : t.views.word.split(' ')[0]}
         </button>
 
         {language !== 'ar' && (

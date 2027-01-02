@@ -23,6 +23,7 @@ import {
   Mic,
   Minus,
   Moon,
+  Palette,
   Play,
   Plus,
   Radio,
@@ -276,6 +277,7 @@ export function SettingsModal({
   onClearAllRecitationHistory,
   onReplaySplash,
 }: SettingsModalProps) {
+  void onReplaySplash;
   const [screen, setScreen] = useState<SettingsScreen>('root');
   const [deletedBanner, setDeletedBanner] = useState(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -340,11 +342,11 @@ export function SettingsModal({
 
   const layoutOptions: { id: ViewMode; title: string; desc: string }[] = [
     { id: 'medina', title: t.views.medina, desc: t.views.medinaDesc },
+    { id: 'mahfuz', title: t.views.mahfuz, desc: t.views.mahfuzDesc },
     { id: 'pakistani-html', title: t.views.pakistaniHtml, desc: t.views.pakistaniHtmlDesc },
     { id: 'indopak-original', title: t.views.indopakOriginal, desc: t.views.indopakOriginalDesc },
     { id: 'indopak-clean', title: t.views.indopakClean, desc: t.views.indopakCleanDesc },
     { id: 'adaptive', title: t.views.adaptive, desc: t.views.adaptiveDesc },
-    { id: 'ayah', title: t.views.ayah, desc: t.views.ayahDesc },
     { id: 'word', title: t.views.word, desc: t.views.wordDesc },
   ];
 
@@ -489,18 +491,22 @@ export function SettingsModal({
                   value={themeValueLabel}
                   onClick={() => setScreen('theme')}
                 />
-                {onReplaySplash && (
-                  <SettingsRow
-                    icon={<Play className="w-[18px] h-[18px]" />}
-                    label={pick(
-                      'Giriş Animasyonunu İzle',
-                      'كىرىش ئانىماتسىيەسىنى كۆرۈش',
-                      'مشاهدة حركة البداية',
-                      'Watch Opening Animation',
-                    )}
-                    onClick={onReplaySplash}
-                  />
-                )}
+                <SettingsRow
+                  icon={<Palette className="w-[19px] h-[19px]" />}
+                  label={pick('Okuma Rengi', 'ئوقۇش رەڭگى', 'لون القراءة', 'Reading Color')}
+                  value={(() => {
+                    const labels: Record<ReadingThemeId, string> = {
+                      classic: pick('Saf Beyaz', 'ساپ ئاق', 'أبيض نقي', 'Classic White'),
+                      sepia: pick('Sepya', 'سېپىيا', 'ورقي دافئ', 'Sepia'),
+                      sand: pick('Krem Kağıt', 'قايماق', 'رملي هادئ', 'Sand'),
+                      sage: pick('Adaçayı', 'يېشىل', 'أخضر هادئ', 'Sage'),
+                      dusk: pick('Lacivert', 'تۈن كۆك', 'كحلي ليلي', 'Dusk'),
+                      charcoal: pick('Antrasit', 'كۈلرەڭ', 'فحمي', 'Charcoal'),
+                    };
+                    return labels[readingTheme] || labels.classic;
+                  })()}
+                  onClick={() => setScreen('theme')}
+                />
               </GroupSection>
 
               <GroupSection title={pick('Bildirimler', 'ئۇقتۇرۇشلار', 'الإشعارات', 'Notifications')}>

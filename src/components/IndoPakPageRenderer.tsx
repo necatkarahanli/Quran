@@ -125,12 +125,8 @@ export function IndoPakPageRenderer({
           loaded ? 'opacity-100' : 'opacity-0'
         } ${
           variant === 'standardized'
-            ? isDark
-              ? 'invert brightness-95 contrast-105'
-              : 'mix-blend-multiply'
-            : isDark
-              ? 'brightness-[0.86] contrast-[1.04] rounded-md'
-              : 'rounded-md'
+            ? 'indopak-scan-std mix-blend-multiply'
+            : 'indopak-scan-original rounded-md'
         }`}
       />
 

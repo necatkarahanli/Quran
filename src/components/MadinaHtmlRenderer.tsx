@@ -212,6 +212,9 @@ export function MadinaHtmlRenderer({
         const w = Math.max(ln.offsetWidth, ln.scrollWidth);
         maxLineW = Math.max(maxLineW, w);
         includeRect(ln.getBoundingClientRect());
+        const ink = document.createRange();
+        ink.selectNodeContents(ln);
+        includeRect(ink.getBoundingClientRect());
 
         const wordEls = ln.querySelectorAll<HTMLElement>('.quran-madina-html-word');
         wordEls.forEach((we) => includeRect(we.getBoundingClientRect()));
@@ -628,15 +631,19 @@ export function MadinaHtmlRenderer({
             {
               width: 'max-content',
               maxWidth: 'none',
-              color: isDark ? '#f2f2f2' : '#111111',
+              color: 'var(--rt-text)',
               '--qmh-background': 'transparent',
-              '--qmh-header': isDark ? '#f2f2f2' : '#111111',
+              '--qmh-header': 'var(--rt-text)',
               '--qmh-highlight': isDark ? 'rgba(85,230,165,0.2)' : 'rgba(255,243,176,0.9)',
               '--qmh-error': isDark ? 'rgba(239,68,68,0.28)' : 'rgba(245,198,203,0.9)',
-              '--qmh-highlight-text': isDark ? '#f2f2f2' : '#111111',
+              '--qmh-highlight-text': 'var(--rt-text)',
               '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
               fontSize: `${BASE_QMH_FONT}px`,
-              transform: `translate(calc(-50% + ${offset.x.toFixed(1)}px), calc(-50% + ${offset.y.toFixed(1)}px)) scale(${pageScale})`,
+              transform: `translate(calc(-50% + ${offset.x.toFixed(1)}px), calc(-50% + ${offset.y.toFixed(1)}px)) scale(${pageScale}, ${
+                fitToContainer && natSize && containerRef.current
+                  ? Math.max(pageScale, Math.min(pageScale * 1.12, (containerRef.current.clientHeight - 8) / natSize.h))
+                  : pageScale
+              })`,
               transformOrigin: 'center center',
             } as React.CSSProperties
           }
@@ -654,7 +661,7 @@ export function MadinaHtmlRenderer({
               maxWidth: 'none',
               fontSize: `${BASE_QMH_FONT}px`,
               backgroundColor: 'transparent',
-              color: isDark ? '#f2f2f2' : '#111111',
+              color: 'var(--rt-text)',
             }}
           />
         </div>

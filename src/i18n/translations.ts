@@ -60,6 +60,8 @@ export interface Translations {
   views: {
     medina: string;
     medinaDesc: string;
+    mahfuz: string;
+    mahfuzDesc: string;
     pakistaniHtml: string;
     pakistaniHtmlDesc: string;
     indopakOriginal: string;
@@ -352,6 +354,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'Medine Mushafı (1405)',
       medinaDesc: 'Klasik sayfa düzeni, süslü sure başlığı ve isteğe bağlı tecvid renkleri',
+      mahfuz: 'Mahfuz Mushafı (Sürekli Okuma)',
+      mahfuzDesc: 'Sayfa, Sure veya Cüz sonuna kadar aşağı kaydırarak okuma; tercüme ayarlardan veya ayete dokunarak açılır',
       pakistaniHtml: 'Pakistan Mushafı (HTML5 · Sesli Takip)',
       pakistaniHtmlDesc: 'Orijinal Pakistan HTML5 yazısı, rumuz-u evkaf ve canlı sesli kelime takibi',
       indopakOriginal: 'Pakistan Mushafı (Orijinal)',
@@ -643,6 +647,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'مەدىنە مۇسھەفى (1405)',
       medinaDesc: 'ئەنئەنىۋى بەت قۇرۇلمىسى، زىننەتلەنگەن سۈرە بېشى ۋە تەجۋىد رەڭلىرى',
+      mahfuz: 'مەھفۇز مۇسھەفى (ئۈزلۈكسىز ئوقۇش)',
+      mahfuzDesc: 'بەت، سۈرە ياكى پارە ئاخىرىغىچە تۆۋەنگە سۈرۈپ ئوقۇش؛ تەرجىمە پەقەت تەڭشەك ياكى ئايەتنى باسقاندا كۆرۈنىدۇ',
       pakistaniHtml: 'پاكىستان مۇسھەفى (HTML5 · ئاۋازلىق)',
       pakistaniHtmlDesc: 'ئەسلى پاكىستان HTML5 خېتى، ۋەقپ بەلگىلىرى ۋە جانلىق ئاۋازلىق ماسلىشىش',
       indopakOriginal: 'پاكىستان مۇسھەفى (ئەسلى)',
@@ -934,6 +940,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'مصحف المدينة (1405)',
       medinaDesc: 'تخطيط المصحف الكلاسيكي مع إطار السورة وألوان التجويد الاختيارية',
+      mahfuz: 'مصحف محفوظ (تمرير متواصل)',
+      mahfuzDesc: 'اقرأ بالتمرير لأسفل حتى نهاية الصفحة أو السورة أو الجزء؛ الترجمة عند الطلب فقط',
       pakistaniHtml: 'المصحف الباكستاني (HTML5 · صوتي)',
       pakistaniHtmlDesc: 'نص باكستاني HTML5 مع رموز الأوقاف وتتبع صوتي مباشر للكلمات',
       indopakOriginal: 'المصحف الباكستاني (الأصلي)',
@@ -1225,6 +1233,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     views: {
       medina: 'Medina Mushaf (1405)',
       medinaDesc: 'Classic framed page with calligraphic Surah banner & optional Tajweed colors',
+      mahfuz: 'Mahfuz Mushaf (Continuous Scroll)',
+      mahfuzDesc: 'Scroll seamlessly to the end of a page, surah, or juz; translation opens via Settings or verse tap',
       pakistaniHtml: 'Pakistan Mushaf (HTML5 · Voice Sync)',
       pakistaniHtmlDesc: 'Proofread Pakistani HTML5 script with ramooz-e-auqaf & live voice word matching',
       indopakOriginal: 'Pakistan Mushaf (Original)',

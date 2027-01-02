@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  BookOpen,
   Flame,
   GraduationCap,
   HardDrive,
@@ -280,70 +281,154 @@ export function TodayView({
           </div>
         </div>
       </div>
-      {/* Brand Identity & Realistic Phone Preview Showcase */}
-      <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-[#ffffff] dark:bg-[#1f1f1f] p-5 md:p-6">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-          <div className="md:col-span-5 flex justify-center">
-            <div className="w-full max-w-[260px] rounded-2xl overflow-hidden border border-[#e5e7eb] dark:border-[#303030] bg-[#f4f1ea] dark:bg-[#161616]">
-              <img
-                src="/src/assets/images/kuranim_phone_mockup_1798557042866.jpg"
-                alt={t.brand}
-                referrerPolicy="no-referrer"
-                className="w-full h-auto object-cover block"
-              />
+      {/* Frequently Read Surahs & Quick Jump Shortcuts */}
+      <div className="rounded-2xl border border-[#e5e7eb] dark:border-[#2a2a2a] bg-[#ffffff] dark:bg-[#1f1f1f] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0d4e38]/10 dark:bg-[#55e6a5]/15 text-[#0d4e38] dark:text-[#55e6a5] flex items-center justify-center shrink-0">
+              <BookOpen className="w-4.5 h-4.5" />
             </div>
-          </div>
-          <div className="md:col-span-7 space-y-4">
-            <div className="flex items-center gap-3.5">
-              <img
-                src="/pwa-192x192.png"
-                alt={t.brand}
-                className="w-16 h-16 rounded-[18px] object-cover border border-[#d4ad54]/40 shrink-0 shadow-xs"
-              />
-              <div>
-                <h2 className="text-lg font-semibold text-[#141414] dark:text-[#f2f2f2]">
-                  {language === 'ug'
-                    ? 'تېلېفون كۆرۈنۈشى ۋە سىنبەلگە'
-                    : language === 'ar'
-                      ? 'معاينة الهاتف وأيقونة التطبيق'
-                      : language === 'en'
-                        ? 'Phone Preview & App Icon'
-                        : 'Telefonda Görünüm ve Uygulama İkonu'}
-                </h2>
-                <p className="text-xs sm:text-sm text-[#6b7280] dark:text-[#a1a1aa] mt-0.5 leading-relaxed">
-                  {language === 'ug'
-                    ? 'تولۇق ئېكرانلىق مەدىنە مۇسھىفى، شەفاف ئوقۇش / يادلاش / تىڭشاش / مىكروفون كۇنۇپكىلىرى ۋە ئوقۇغان ھامان رەڭلىنىپ ئېچىلىدىغان جانلىق ئىز قوغلاش.'
-                    : language === 'ar'
-                      ? 'مصحف المدينة بملء الشاشة مع أزرار شفافة للقراءة والحفظ والاستماع والميكروفون، وتلوين مباشر للكلمات فور التلاوة.'
-                      : language === 'en'
-                        ? 'Full-screen Medina Mushaf with translucent read, memorize, listen, and mic controls, revealing words in color live as you recite.'
-                        : 'Tam ekran Medine Mushafı, şeffaf Okuma / Ezber / Dinleme / Mikrofon simgeleri ve siz okudukça kelimeleri anında renklendirerek açan canlı takip.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => onOpenPage(userState.lastPage, true)}
-                className="px-4 py-2 rounded-lg bg-[#0d4e38] dark:bg-[#55e6a5] text-white dark:text-[#092117] text-xs sm:text-sm font-semibold hover:opacity-92 transition-opacity cursor-pointer whitespace-nowrap"
-              >
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-[#141414] dark:text-[#f2f2f2] truncate">
                 {language === 'ug'
-                  ? 'يادلاش بېتىنى ئېچىش'
+                  ? 'تېز زىيارەت · كۆپ ئوقۇلىدىغان سۈرىلەر'
                   : language === 'ar'
-                    ? 'فتح صفحة الحفظ'
+                    ? 'وصول سريع · السور الأكثر قراءة'
                     : language === 'en'
-                      ? 'Open Full-Screen Mushaf'
-                      : 'Tam Ekran Mushafı Aç'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenPage(userState.lastPage, false)}
-                className="px-4 py-2 rounded-lg border border-[#d1d5db] dark:border-[#3f3f46] text-[#141414] dark:text-[#f2f2f2] text-xs sm:text-sm font-medium hover:bg-black/4 dark:hover:bg-white/6 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {t.todayView.openMedina}
-              </button>
+                      ? 'Quick Access · Popular Surahs'
+                      : 'Hızlı Erişim · Sık Okunan Sureler'}
+              </h2>
+              <p className="text-[11.5px] text-[#6b7280] dark:text-[#a1a1aa] truncate">
+                {language === 'ug'
+                  ? 'بىر چېكىش بىلەن لازىملىق سۈرىگە ئۆتۈڭ'
+                  : language === 'ar'
+                    ? 'انتقل مباشرة إلى السورة بنقرة واحدة'
+                    : language === 'en'
+                      ? 'Jump directly to frequently read pages in one tap'
+                      : 'Tek dokunuşla sık okunan sure ve bölümlere gidin'}
+              </p>
             </div>
           </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenPage(userState.lastPage, false)}
+              className="px-3 py-1.5 rounded-lg border border-[#d1d5db] dark:border-[#3f3f46] text-[#141414] dark:text-[#f2f2f2] text-xs font-medium hover:bg-black/4 dark:hover:bg-white/6 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+            >
+              {language === 'ug'
+                ? `${userState.lastPage}-بەت`
+                : language === 'ar'
+                  ? `ص ${userState.lastPage}`
+                  : language === 'en'
+                    ? `Page ${userState.lastPage}`
+                    : `Sayfa ${userState.lastPage}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenPage(userState.lastPage, true)}
+              className="px-3 py-1.5 rounded-lg bg-[#0d4e38] dark:bg-[#55e6a5] text-white dark:text-[#092117] text-xs font-semibold hover:opacity-92 transition-opacity cursor-pointer whitespace-nowrap"
+            >
+              {language === 'ug'
+                ? 'يادلاش'
+                : language === 'ar'
+                  ? 'حفظ'
+                  : language === 'en'
+                    ? 'Memorize'
+                    : 'Ezber'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {[
+            {
+              page: 1,
+              arabic: 'الفَاتِحَة',
+              tr: 'Fâtiha',
+              ug: 'فاتىھە',
+              ar: 'الفاتحة',
+              en: 'Al-Fatiha',
+            },
+            {
+              page: 2,
+              arabic: 'البَقَرَة',
+              tr: 'Bakara (Başı)',
+              ug: 'بەقەرە',
+              ar: 'البقرة',
+              en: 'Al-Baqarah',
+            },
+            {
+              page: 42,
+              arabic: 'آيَةُ الكُرْسِي',
+              tr: 'Âyetel Kürsî',
+              ug: 'ئايەتەل كۇرسى',
+              ar: 'آية الكرسي',
+              en: 'Ayat al-Kursi',
+            },
+            {
+              page: 293,
+              arabic: 'الكَهْف',
+              tr: 'Kehf',
+              ug: 'كەھف',
+              ar: 'الكهف',
+              en: 'Al-Kahf',
+            },
+            {
+              page: 440,
+              arabic: 'يسٓ',
+              tr: 'Yâsîn',
+              ug: 'ياسىن',
+              ar: 'يس',
+              en: 'Ya-Sin',
+            },
+            {
+              page: 531,
+              arabic: 'الرَّحْمَٰن',
+              tr: 'Rahmân',
+              ug: 'رەھمان',
+              ar: 'الرحمن',
+              en: 'Ar-Rahman',
+            },
+            {
+              page: 562,
+              arabic: 'المُلْك',
+              tr: 'Mülk',
+              ug: 'مۈلك',
+              ar: 'الملك',
+              en: 'Al-Mulk',
+            },
+            {
+              page: 582,
+              arabic: 'جُزْء عَمَّ',
+              tr: 'Amme (30. Cüz)',
+              ug: 'ئەممە (30-پارە)',
+              ar: 'جزء عمّ',
+              en: 'Juz Amma (30)',
+            },
+          ].map((item) => (
+            <button
+              key={`quick-${item.page}`}
+              type="button"
+              onClick={() => onOpenPage(item.page, false)}
+              className="group min-w-0 rounded-xl border border-[#e5e7eb] dark:border-[#2e2e2e] bg-[#f9fafb] dark:bg-[#252525] hover:border-[#0d4e38]/40 dark:hover:border-[#55e6a5]/45 hover:bg-[#0d4e38]/[0.04] dark:hover:bg-[#55e6a5]/[0.07] px-3 py-2.5 text-start transition-colors cursor-pointer flex flex-col justify-between gap-1"
+            >
+              <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                <span
+                  dir="rtl"
+                  className="font-quran text-[18px] leading-tight text-[#141414] dark:text-[#f5f5f5] truncate"
+                >
+                  {item.arabic}
+                </span>
+                <span className="text-[10.5px] font-medium tabular-nums text-[#6b7280] dark:text-[#9ca3af] shrink-0">
+                  {item.page}
+                </span>
+              </div>
+              <span className="text-xs font-medium text-[#374151] dark:text-[#d4d4d8] group-hover:text-[#0d4e38] dark:group-hover:text-[#55e6a5] truncate">
+                {item[language]}
+              </span>
+            </button>
+          ))}
         </div>
       </div>
     </section>

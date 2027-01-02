@@ -1,5 +1,6 @@
 import {
   AlignJustify,
+  BookMarked,
   BookOpen,
   FileImage,
   Languages,
@@ -71,6 +72,12 @@ export function MushafLayoutSheet({
       icon: BookOpen,
     },
     {
+      id: 'mahfuz',
+      title: t.views.mahfuz,
+      desc: t.views.mahfuzDesc,
+      icon: BookMarked,
+    },
+    {
       id: 'pakistani-html',
       title: t.views.pakistaniHtml,
       desc: t.views.pakistaniHtmlDesc,
@@ -93,12 +100,6 @@ export function MushafLayoutSheet({
       title: t.views.adaptive,
       desc: t.views.adaptiveDesc,
       icon: AlignJustify,
-    },
-    {
-      id: 'ayah',
-      title: t.views.ayah,
-      desc: t.views.ayahDesc,
-      icon: Languages,
     },
     {
       id: 'word',

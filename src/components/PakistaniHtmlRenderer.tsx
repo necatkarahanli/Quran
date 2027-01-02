@@ -76,8 +76,7 @@ function getMedina1405WordStyle(params: {
     isDark,
   } = params;
 
-  const ink = isDark ? MEDINA_1405_INK.dark : MEDINA_1405_INK.light;
-  const style: React.CSSProperties = { color: ink };
+  const style: React.CSSProperties = { color: 'var(--rt-text)' };
 
   if (isConcealed) {
     if (isSelected) style.boxShadow = 'inset 0 -2px 0 #55e6a5';
@@ -121,25 +120,23 @@ function getMedina1405WordStyle(params: {
 function Medina1405SurahBanner({
   surahNumber,
   arabicName,
-  isDark,
 }: {
   surahNumber: number;
   arabicName: string;
   isDark: boolean;
 }) {
   const title = getMadina1405SurahTitle(surahNumber, arabicName);
-  const ink = isDark ? MEDINA_1405_INK.dark : MEDINA_1405_INK.light;
 
   return (
     <div
       dir="rtl"
       className="medina-1405-sura-frame w-full h-full flex items-center justify-center select-none"
-      style={{ color: ink }}
+      style={{ color: 'var(--rt-text)' }}
     >
       <span
         dir="rtl"
         className="relative z-10 font-madina-1405 leading-none truncate px-8"
-        style={{ fontSize: '18.5px', color: ink }}
+        style={{ fontSize: '18.5px', color: 'var(--rt-text)' }}
       >
         {title}
       </span>
@@ -148,14 +145,14 @@ function Medina1405SurahBanner({
 }
 
 // Native Medina Mushaf 1405H (QMH Old Madina) Ayah-end rosette glyph: U+06DD + Arabic-Indic digits
-function Medina1405AyahRosette({ number, isDark }: { number: number; isDark: boolean }) {
+function Medina1405AyahRosette({ number }: { number: number; isDark: boolean }) {
   return (
     <span
       dir="rtl"
       aria-label={`Ayah ${number}`}
       className="inline-flex items-center justify-center shrink-0 font-madina-1405 select-none leading-none px-[1px]"
       style={{
-        color: isDark ? MEDINA_1405_INK.dark : MEDINA_1405_INK.light,
+        color: 'var(--rt-text)',
         fontSize: '0.96em',
       }}
     >
@@ -464,7 +461,7 @@ export function PakistaniHtmlRenderer({
     [firstSurah?.number, firstSurah?.nameArabic, glyphVersion],
   );
 
-  const inkColor = isDark ? MEDINA_1405_INK.dark : MEDINA_1405_INK.light;
+  const inkColor = 'var(--rt-text)';
   const legendPalette = isDark ? MEDINA_1405_TAJWEED_DARK : MEDINA_1405_TAJWEED_LIGHT;
   const bismillahWords = useMemo(() => MEDINA_1405_BISMILLAH.split(' '), []);
 
@@ -601,8 +598,10 @@ export function PakistaniHtmlRenderer({
         <div
           ref={leafRef}
           dir="rtl"
-          className="relative flex flex-col justify-between bg-white dark:bg-[#1b1b1b] border border-[#111111]/14 dark:border-white/14 rounded-[4px] box-border overflow-hidden shrink-0"
+          className="relative flex flex-col justify-between border rounded-[4px] box-border overflow-hidden shrink-0 transition-colors duration-180"
           style={{
+            backgroundColor: 'var(--rt-mushaf)',
+            borderColor: 'var(--rt-border)',
             width: `${LEAF_WIDTH}px`,
             height: `${LEAF_HEIGHT}px`,
             minWidth: `${LEAF_WIDTH}px`,
@@ -618,11 +617,15 @@ export function PakistaniHtmlRenderer({
           {/* Subtle inner Medina rule */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-[5px] rounded-[2px] border border-[#111111]/10 dark:border-white/10"
+            className="pointer-events-none absolute inset-[5px] rounded-[2px] border"
+            style={{ borderColor: 'var(--rt-border)' }}
           />
 
           {/* Top Running Page Header matching Medina 1405H */}
-          <div className="relative z-10 h-[24px] flex items-center justify-between px-3.5 pb-1 border-b border-[#111111]/14 dark:border-white/14 select-none shrink-0">
+          <div
+            className="relative z-10 h-[24px] flex items-center justify-between px-3.5 pb-1 border-b select-none shrink-0"
+            style={{ borderColor: 'var(--rt-border)' }}
+          >
             <span
               className="font-madina-1405 text-[14.5px] leading-tight"
               style={{ color: inkColor }}
@@ -806,7 +809,10 @@ export function PakistaniHtmlRenderer({
           </div>
 
           {/* Bottom Medina 1405H Page Number flanked by exact Medina 1405H Tajweed color key */}
-          <div className="relative z-10 h-[26px] mt-[2px] flex items-center justify-between px-2 pt-1 border-t border-[#111111]/12 dark:border-white/12 select-none shrink-0">
+          <div
+            className="relative z-10 h-[26px] mt-[2px] flex items-center justify-between px-2 pt-1 border-t select-none shrink-0"
+            style={{ borderColor: 'var(--rt-border)' }}
+          >
             {tajweedColors ? (
               <div className="flex items-center gap-2 text-[8.5px] leading-none font-medium">
                 <span

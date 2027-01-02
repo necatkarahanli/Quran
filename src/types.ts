@@ -4,14 +4,14 @@ export type AppSection = 'today' | 'mushaf' | 'course' | 'tajweed' | 'mistakes' 
 
 export type CourseSubTab = 'taklit' | 'exam' | 'plan';
 
-// Matches Medina Mushaf (1405) + Pakistani HTML5 (voice-matched) + IndoPak 15-line scans + adaptive + verse/translation + word-by-word
+// Matches Medina Mushaf (1405) + Mahfuz (604-page editorial) + Pakistani HTML5 (voice-matched) + IndoPak 15-line scans + adaptive + word-by-word
 export type ViewMode =
   | 'medina'
+  | 'mahfuz'
   | 'pakistani-html'
   | 'indopak-original'
   | 'indopak-clean'
   | 'adaptive'
-  | 'ayah'
   | 'word';
 
 export type PracticeMode = 'read' | 'memorize';
