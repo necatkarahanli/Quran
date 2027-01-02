@@ -159,6 +159,130 @@ export async function fetchAndCacheAudioUrl(
   return null;
 }
 
+const KNOWN_FALLBACK_RECITERS = [
+  'ar.alafasy',
+  'ar.husary',
+  'ar.minshawi',
+  'ar.abdulbasitmurattal',
+];
+
+/**
+ * Checks the preferred reciter first, then ANY other downloaded reciter in IndexedDB
+ * so offline memorization always plays a real human Hafiz instead of failing or using TTS.
+ */
+export async function getAnyCachedAudioBlob(
+  ayahNumber: number,
+  preferredReciterId?: string,
+): Promise<{ blob: Blob; reciterId: string } | null> {
+  if (preferredReciterId) {
+    const pref = await getCachedAudioBlob(ayahNumber, preferredReciterId);
+    if (pref) return { blob: pref, reciterId: preferredReciterId };
+  }
+  for (const rid of KNOWN_FALLBACK_RECITERS) {
+    if (rid === preferredReciterId) continue;
+    const b = await getCachedAudioBlob(ayahNumber, rid);
+    if (b) return { blob: b, reciterId: rid };
+  }
+  // Also check any custom reciter saved under `<reciterId>:<ayahNumber>`
+  try {
+    const db = await openOfflineDb();
+    const keys = await new Promise<IDBValidKey[]>((resolve) => {
+      const tx = db.transaction(STORE_AUDIO, 'readonly');
+      const req = tx.objectStore(STORE_AUDIO).getAllKeys();
+      req.onsuccess = () => resolve(req.result ?? []);
+      req.onerror = () => resolve([]);
+    });
+    const suffix = `:${ayahNumber}`;
+    const match = keys.find((k) => typeof k === 'string' && k.endsWith(suffix));
+    if (match && typeof match === 'string') {
+      const recId = match.slice(0, match.length - suffix.length);
+      const b = await getCachedAudioBlob(ayahNumber, recId);
+      if (b) return { blob: b, reciterId: recId };
+    }
+  } catch {
+    // Ignore errors
+  }
+  return null;
+}
+
+const WBW_CACHE_NAME = 'quranim-wbw-audio-v1';
+
+export async function getCachedWordAudioUrl(url: string): Promise<string | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(WBW_CACHE_NAME);
+    const hit = await cache.match(url);
+    if (!hit) return null;
+    const blob = await hit.blob();
+    if (blob.size < 200) return null;
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAndCacheWordAudioUrl(url: string): Promise<string | null> {
+  const cached = await getCachedWordAudioUrl(url);
+  if (cached) return cached;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(WBW_CACHE_NAME);
+        await cache.put(url, res.clone());
+      } catch {
+        // Ignore quota errors
+      }
+    }
+    const blob = await res.blob();
+    if (blob.size < 200) return null;
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadWordAudioPackOffline(params: {
+  urls: string[];
+  concurrency?: number;
+  isCancelled: () => boolean;
+  onProgress?: (done: number, total: number) => void;
+}): Promise<{ done: number; total: number }> {
+  const { urls, concurrency = 4, isCancelled, onProgress } = params;
+  const uniqueUrls = Array.from(new Set(urls));
+  const total = uniqueUrls.length;
+  if (typeof caches === 'undefined' || total === 0) {
+    return { done: 0, total };
+  }
+  const cache = await caches.open(WBW_CACHE_NAME);
+  let done = 0;
+  let cursor = 0;
+
+  async function worker() {
+    while (!isCancelled()) {
+      const idx = cursor++;
+      if (idx >= total) break;
+      const url = uniqueUrls[idx];
+      try {
+        const hit = await cache.match(url);
+        if (!hit) {
+          const res = await fetch(url);
+          if (res.ok) await cache.put(url, res);
+        }
+      } catch {
+        // Skip failed word clip silently
+      }
+      done++;
+      onProgress?.(done, total);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
+  return { done, total };
+}
+
 export async function getOfflineStats(): Promise<{
   cachedUniquePages: number;
   cachedAudioCount: number;

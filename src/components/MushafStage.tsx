@@ -1266,7 +1266,7 @@ export function MushafStage({
 
         {/* AUTHENTIC IMAGE-FREE 15-LINE MEDINA MUSHAF (1405H) via quran-madina-html */}
         {viewMode === 'medina' && !qmhFailed && (
-          <div className={`relative ${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}`}>
+          <div className={`relative w-full min-w-0 ${immersionMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}`}>
             <MadinaHtmlRenderer
               page={displayPage ?? pageData.page}
               pageData={pageData}

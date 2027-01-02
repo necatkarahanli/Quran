@@ -45,7 +45,7 @@ const SURAH_GLOBAL_OFFSET: number[] = (() => {
 const juzMemoryCache = new Map<number, RawJuzFile>();
 const juzInFlight = new Map<number, Promise<RawJuzFile | null>>();
 
-function getGlobalAyahNumber(surahNumber: number, numberInSurah: number): number {
+export function getGlobalAyahNumber(surahNumber: number, numberInSurah: number): number {
   const base = SURAH_GLOBAL_OFFSET[surahNumber] ?? 0;
   return base + numberInSurah;
 }

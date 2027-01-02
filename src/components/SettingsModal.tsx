@@ -1575,6 +1575,41 @@ export function SettingsModal({
                   </>
                 )}
               </GroupSection>
+
+              <GroupSection
+                title={pick(
+                  'Çevrimdışı Sesli Takip & Ezber',
+                  'تورسىز ئاۋازلىق ئەگىشىش ۋە يادلاش',
+                  'التتبع الصوتي والحفظ دون إنترنت',
+                  'Offline Voice Tracking & Memorization',
+                )}
+              >
+                <SettingsRow
+                  icon={<Radio className="w-5 h-5 text-[#0d4e38] dark:text-[#55e6a5]" />}
+                  label={pick(
+                    'Hafız Ses Paketini İndir',
+                    'قارى ئاۋاز بوغچىسىنى چۈشۈرۈش',
+                    'تنزيل حزمة صوت القارئ',
+                    'Download Reciter Audio Pack',
+                  )}
+                  value={`${offlineStats.reciterAudioCounts?.[settings.reciterId] ?? 0} / ${TOTAL_QURAN_AYAHS}`}
+                  onClick={() => {
+                    handleClose();
+                    onOpenReciterManager();
+                  }}
+                />
+                <div className="px-4 py-3 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#6b6b70] dark:text-[#9a9aa1]">
+                  <Mic className="w-4 h-4 mt-0.5 shrink-0 text-[#0d4e38] dark:text-[#55e6a5]" />
+                  <span>
+                    {pick(
+                      'İndirilen hafız ve kelime sesleri internetsiz çalışır. Canlı mikrofon takibinin de çevrimdışı çalışması için telefon ayarlarından Google → Çevrimdışı konuşma tanıma → Arapça (العربية) paketini indirmeniz yeterlidir.',
+                      'چۈشۈرۈلگەن قارى ۋە سۆز ئاۋازلىرى تورسىز ئىشلەيدۇ. مىكروفون ئارقىلىق تورسىز ئەگىشىش ئۈچۈن تېلېفون تەڭشىكىدىن ئەرەبچە (العربية) تورسىز ئاۋاز تونۇش بوغچىسىنى چۈشۈرۈڭ.',
+                      'تعمل أصوات القراء والكلمات المنزّلة دون إنترنت. ولتشغيل التتبع بالميكروفون دون إنترنت، نزّل حزمة اللغة العربية من إعدادات التعرف على الصوت في الهاتف.',
+                      'Downloaded reciter and word audio work offline. For offline live microphone tracking, download the Arabic (العربية) offline speech pack in your phone settings.',
+                    )}
+                  </span>
+                </div>
+              </GroupSection>
             </>
           )}
 

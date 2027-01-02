@@ -13,6 +13,7 @@ import {
   ChevronsLeft,
   CornerDownLeft,
   EyeOff,
+  Hash,
   Layers,
   Loader2,
   Mic,
@@ -43,6 +44,7 @@ import { TajweedCorrectionView } from './components/TajweedCorrectionView';
 import { VoiceSearchModal } from './components/VoiceSearchModal';
 import { AyahLongPressSheet, type AyahLongPressTarget } from './components/AyahLongPressSheet';
 import { PageMemorizeSheet } from './components/PageMemorizeSheet';
+import { GoToPageModal } from './components/GoToPageModal';
 import { OpeningBookSplash } from './components/OpeningBookSplash';
 import { useIdleWakeLock } from './utils/wakeLock';
 import { TRANSLATIONS } from './i18n/translations';
@@ -63,12 +65,16 @@ import {
 import { alignRecitation, normalizeArabicWord, pickBestTranscriptCandidate } from './utils/arabicAlign';
 import {
   clearOfflineVault,
+  downloadReciterAyahsOffline,
+  downloadWordAudioPackOffline,
   fetchAndCacheAudioUrl,
+  getAnyCachedAudioBlob,
+  getCachedAyahSetForReciter,
   getCachedPageOffline,
   getOfflineStats,
-  saveAudioBlobOffline,
   savePageOffline,
 } from './utils/offlineDb';
+import { getWordByWordAudioUrl } from './utils/hafizAudio';
 import {
   playMistakeChime,
   playStartEndCue,
@@ -170,6 +176,8 @@ export default function App() {
   const [pageMistakesOpen, setPageMistakesOpen] = useState<boolean>(false);
   const [reciterManagerOpen, setReciterManagerOpen] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [goToPageOpen, setGoToPageOpen] = useState<boolean>(false);
+  const [pageAudioCachedCount, setPageAudioCachedCount] = useState<number>(0);
 
   // Offline storage stats & batch downloader
   const [offlineStats, setOfflineStats] = useState<{
@@ -1296,7 +1304,16 @@ export default function App() {
         ayah.number,
         userState.customReciters,
       );
-      const resolvedUrl = await fetchAndCacheAudioUrl(ayah.number, candidates, settings.reciterId);
+      let resolvedUrl = await fetchAndCacheAudioUrl(ayah.number, candidates, settings.reciterId);
+
+      // True offline fallback: if preferred reciter isn't cached yet, play ANY other downloaded Hafiz
+      // from IndexedDB before falling back to synthetic speechSynthesis.
+      if (!resolvedUrl) {
+        const anyCached = await getAnyCachedAudioBlob(ayah.number, settings.reciterId);
+        if (anyCached?.blob) {
+          resolvedUrl = URL.createObjectURL(anyCached.blob);
+        }
+      }
 
       if (!resolvedUrl) {
         // Offline & uncached: speak ayah using browser Arabic speechSynthesis so listening STILL works offline!
@@ -1377,16 +1394,58 @@ export default function App() {
 
   const handleTogglePageAudio = useCallback(() => {
     if (!pageData) return;
-    if (isPlayingPageAudio) stopRefAudio();
-    else playAyahAudioByIndex(0, true);
-  }, [isPlayingPageAudio, pageData, playAyahAudioByIndex, stopRefAudio]);
+    if (isPlayingPageAudio) {
+      stopRefAudio();
+      return;
+    }
+    playAyahAudioByIndex(0, true);
+    // Silently pre-cache the rest of this page's audio when online so playing once makes it offline-ready!
+    if (isOnline && pageData.ayahs.length > 0) {
+      const ayahNumbers = pageData.ayahs.map((a) => a.number);
+      downloadReciterAyahsOffline({
+        reciterId: settings.reciterId,
+        ayahNumbers,
+        bitrate: 128,
+        concurrency: 2,
+        isCancelled: () => !pageQueueActiveRef.current,
+        onProgress: () => {},
+      })
+        .then(() => refreshOfflineStats())
+        .catch(() => {});
+    }
+  }, [isOnline, isPlayingPageAudio, pageData, playAyahAudioByIndex, refreshOfflineStats, settings.reciterId, stopRefAudio]);
 
-  // Zero-backend Batch Offline Downloader (Local 604-page text + optional online translation & audio MP3)
+  // Keep current page offline audio readiness count synced
+  useEffect(() => {
+    let cancelled = false;
+    if (!pageData || pageData.ayahs.length === 0) {
+      setPageAudioCachedCount(0);
+      return;
+    }
+    getCachedAyahSetForReciter(settings.reciterId)
+      .then((cachedSet) => {
+        if (cancelled) return;
+        let count = 0;
+        for (const a of pageData.ayahs) {
+          if (cachedSet.has(a.number)) count++;
+        }
+        setPageAudioCachedCount(count);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [offlineStats.cachedAudioCount, pageData, settings.reciterId]);
+
+  // Zero-backend Batch Offline Downloader (Local 604-page text + optional translation, concurrent reciter MP3s & word clips)
   const downloadPageRange = useCallback(
     async (pages: number[], label: string, includeAudio: boolean) => {
       if (includeAudio && !isOnline) return;
       cancelDownloadRef.current = false;
       setDownloadProgress({ active: true, label, current: 0, total: pages.length });
+
+      const allAyahNumbers: number[] = [];
+      const wordUrls: string[] = [];
 
       for (let i = 0; i < pages.length; i++) {
         if (cancelDownloadRef.current) break;
@@ -1405,26 +1464,12 @@ export default function App() {
               }
             }
             await savePageOffline(finalPage);
-            if (includeAudio && isOnline && Array.isArray(finalPage.ayahs)) {
+            if (includeAudio && Array.isArray(finalPage.ayahs)) {
               for (const ayah of finalPage.ayahs) {
-                if (cancelDownloadRef.current) break;
-                const candidates = getAyahAudioUrlCandidates(
-                  settings.reciterId,
-                  ayah.number,
-                  userState.customReciters,
-                );
-                for (const audioUrl of candidates) {
-                  try {
-                    const ar = await fetch(audioUrl);
-                    if (ar.ok) {
-                      const blob = await ar.blob();
-                      if (blob.size > 500) {
-                        await saveAudioBlobOffline(ayah.number, blob, settings.reciterId);
-                        break;
-                      }
-                    }
-                  } catch {
-                    // Try next bitrate candidate
+                allAyahNumbers.push(ayah.number);
+                if (pages.length <= 3) {
+                  for (const w of ayah.words) {
+                    wordUrls.push(getWordByWordAudioUrl(ayah.surahNumber, ayah.numberInSurah, w.wordIndex));
                   }
                 }
               }
@@ -1433,13 +1478,36 @@ export default function App() {
         } catch {
           // Continue remaining pages
         }
-        setDownloadProgress({ active: true, label, current: i + 1, total: pages.length });
+        if (!includeAudio) {
+          setDownloadProgress({ active: true, label, current: i + 1, total: pages.length });
+        }
+      }
+
+      if (includeAudio && isOnline && !cancelDownloadRef.current && allAyahNumbers.length > 0) {
+        const uniqueAyahs = Array.from(new Set(allAyahNumbers));
+        await downloadReciterAyahsOffline({
+          reciterId: settings.reciterId,
+          ayahNumbers: uniqueAyahs,
+          bitrate: 128,
+          concurrency: 4,
+          isCancelled: () => cancelDownloadRef.current,
+          onProgress: (done, total) => {
+            setDownloadProgress({ active: true, label, current: done, total });
+          },
+        });
+        if (wordUrls.length > 0 && !cancelDownloadRef.current) {
+          await downloadWordAudioPackOffline({
+            urls: wordUrls,
+            concurrency: 4,
+            isCancelled: () => cancelDownloadRef.current,
+          });
+        }
       }
 
       setDownloadProgress({ active: false, label: '', current: 0, total: 0 });
       refreshOfflineStats();
     },
-    [isOnline, language, refreshOfflineStats, settings.reciterId, userState.customReciters],
+    [isOnline, language, refreshOfflineStats, settings.reciterId],
   );
 
   const handleDownloadCurrentPage = () =>
@@ -1734,6 +1802,7 @@ export default function App() {
     reciterManagerOpen: false,
     settingsOpen: false,
     layoutSheetOpen: false,
+    goToPageOpen: false,
     activeSection: 'today' as AppSection,
     exitMushaf: () => {},
   });
@@ -1749,6 +1818,7 @@ export default function App() {
       reciterManagerOpen,
       settingsOpen,
       layoutSheetOpen,
+      goToPageOpen,
       activeSection,
       exitMushaf: handleExitMushaf,
     };
@@ -1757,6 +1827,7 @@ export default function App() {
     analyzerOpen,
     ayahMenuTarget,
     focusedTajweedRule,
+    goToPageOpen,
     handleExitMushaf,
     layoutSheetOpen,
     pageMistakesOpen,
@@ -1777,6 +1848,10 @@ export default function App() {
       if (cur.splashPreviewOpen) {
         setShowSplash(false);
         setSplashPreview(false);
+        return true;
+      }
+      if (cur.goToPageOpen) {
+        setGoToPageOpen(false);
         return true;
       }
       if (cur.analyzerOpen) {
@@ -1956,58 +2031,39 @@ export default function App() {
           <div className="relative mx-auto flex h-[34px] max-w-[780px] lg:max-w-none items-center justify-center">
             <button
               type="button"
-              onClick={() => setAnalyzerOpen(true)}
+              onClick={() => setGoToPageOpen(true)}
               aria-label={
                 language === 'ug'
-                  ? 'مۇسھەپ تەھلىلى'
+                  ? 'بەتكە يۆتكىلىش'
                   : language === 'ar'
-                    ? 'تحليل المصحف'
+                    ? 'الانتقال إلى صفحة'
                     : language === 'en'
-                      ? 'Mushaf Analyzer'
-                      : 'Mushaf Analizi'
+                      ? 'Go to page'
+                      : 'Sayfaya git'
               }
               title={
                 language === 'ug'
-                  ? 'مۇسھەپ تەھلىلى'
+                  ? 'بەت نومۇرى كىرگۈزۈپ يۆتكىلىش'
                   : language === 'ar'
-                    ? 'تحليل المصحف'
+                    ? 'أدخل رقم الصفحة للانتقال'
                     : language === 'en'
-                      ? 'Mushaf Analyzer'
-                      : 'Mushaf Analizi'
+                      ? 'Enter page number to jump'
+                      : 'Sayfa numarası girerek git'
               }
-              className="absolute left-0 top-1/2 -translate-y-1/2 h-8 px-2 rounded-full inline-flex items-center gap-1 bg-black/[0.05] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[#1f2937] dark:text-[#f4f4f5] text-[10px] font-semibold tabular-nums transition-colors cursor-pointer"
+              className="h-7 px-3 rounded-full inline-flex items-center gap-1.5 bg-black/[0.045] hover:bg-black/[0.09] dark:bg-white/[0.07] dark:hover:bg-white/[0.13] border border-black/[0.06] dark:border-white/[0.09] text-[11px] font-semibold text-[#27272a] dark:text-[#e4e4e7] transition-colors tabular-nums select-none cursor-pointer"
             >
-              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">
-                {viewMode === 'medina'
-                  ? settings.madinaLayout || '1405H'
-                  : viewMode === 'pakistani-html' || isIndoPakView
-                    ? '15'
-                    : viewMode === 'mahfuz'
-                      ? 'Mahfuz'
-                      : language === 'en'
-                        ? 'Stats'
-                        : language === 'ar'
-                          ? 'تحليل'
-                          : language === 'ug'
-                            ? 'تەھلىل'
-                            : 'Analiz'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLayoutSheetOpen(true)}
-              aria-label={t.actions.layoutMenu}
-              title={t.actions.layoutMenu}
-              className="h-6.5 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#52525b]/80 dark:text-[#a1a1aa]/80 hover:bg-black/5 dark:hover:bg-white/10 transition-colors tabular-nums select-none cursor-pointer"
-            >
-              <Layers className="w-3 h-3 shrink-0" />
+              <Hash className="w-3 h-3 text-[#0d4e38] dark:text-[#55e6a5] shrink-0" />
               <span>
                 {isIndoPakView
                   ? `${indopakPage} / 610`
                   : `${currentJuz} · ${currentPage}`}
               </span>
+              {pageData && pageData.ayahs.length > 0 && pageAudioCachedCount >= pageData.ayahs.length && (
+                <span
+                  aria-label="Offline audio ready"
+                  className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#55e6a5] shrink-0"
+                />
+              )}
             </button>
 
             <button
@@ -2404,13 +2460,13 @@ export default function App() {
         <div className="fixed bottom-0 inset-x-0 lg:right-auto lg:w-[58.3333%] z-30 pointer-events-none px-3 pb-[max(4px,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-[780px] flex flex-col gap-1">
             {/* Floating translucent icon-only controls (zero text clutter over the Mushaf!) */}
-            <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center justify-between gap-1 sm:gap-2 px-0.5">
               {/* Left: Read / Hide-Memorize icon switch + Peek Next Word (<) / Ayah (<<) */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <div
                   role="tablist"
                   aria-label="Page mode"
-                  className="pointer-events-auto h-9 p-0.5 rounded-full bg-[#ffffff]/40 dark:bg-[#1a1a1a]/40 border border-black/10 dark:border-white/15 inline-flex items-center gap-0.5 backdrop-blur-md"
+                  className="pointer-events-auto h-8.5 sm:h-9 p-0.5 rounded-full bg-[#ffffff]/40 dark:bg-[#1a1a1a]/40 border border-black/10 dark:border-white/15 inline-flex items-center gap-0.5 backdrop-blur-md"
                 >
                   <button
                     type="button"
@@ -2422,7 +2478,7 @@ export default function App() {
                       setPracticeMode('read');
                       setRevealedWordIds(new Set());
                     }}
-                    className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
                       practiceMode === 'read'
                         ? 'bg-[#111111]/75 dark:bg-[#f2f2f2]/80 text-white dark:text-[#111111]'
                         : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
@@ -2441,7 +2497,7 @@ export default function App() {
                       if (hideMode === 'none') setHideMode('lines');
                       setRevealedWordIds(new Set());
                     }}
-                    className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
                       practiceMode === 'memorize'
                         ? 'bg-[#0d4e38]/82 dark:bg-[#55e6a5]/82 text-white dark:text-[#06291b]'
                         : 'text-[#374151]/80 dark:text-[#d4d4d8]/80 hover:text-[#111111] dark:hover:text-white'
@@ -2474,9 +2530,9 @@ export default function App() {
                               ? 'Peek next word'
                               : 'Sonraki kelimeyi önizle'
                       }
-                      className="pointer-events-auto w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/45 hover:bg-[#ffffff]/70 dark:bg-[#1a1a1a]/45 dark:hover:bg-[#1a1a1a]/70 border-black/10 dark:border-white/15 text-[#059669] dark:text-[#55e6a5]"
+                      className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/45 hover:bg-[#ffffff]/70 dark:bg-[#1a1a1a]/45 dark:hover:bg-[#1a1a1a]/70 border-black/10 dark:border-white/15 text-[#059669] dark:text-[#55e6a5]"
                     >
-                      <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
+                      <ChevronLeft className="w-3.5 h-3.5 stroke-[2.2]" />
                     </button>
                     <button
                       type="button"
@@ -2499,16 +2555,54 @@ export default function App() {
                               ? 'Peek next ayah'
                               : 'Sonraki ayeti önizle'
                       }
-                      className="pointer-events-auto w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/45 hover:bg-[#ffffff]/70 dark:bg-[#1a1a1a]/45 dark:hover:bg-[#1a1a1a]/70 border-black/10 dark:border-white/15 text-[#059669] dark:text-[#55e6a5]"
+                      className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/45 hover:bg-[#ffffff]/70 dark:bg-[#1a1a1a]/45 dark:hover:bg-[#1a1a1a]/70 border-black/10 dark:border-white/15 text-[#059669] dark:text-[#55e6a5]"
                     >
-                      <ChevronsLeft className="w-4 h-4 stroke-[2.2]" />
+                      <ChevronsLeft className="w-3.5 h-3.5 stroke-[2.2]" />
                     </button>
                   </>
                 )}
               </div>
 
+              {/* Center-right moved controls: Mushaf Layout (Layers) & Mushaf Analyzer (BarChart3) */}
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setLayoutSheetOpen(true)}
+                  aria-label={t.actions.layoutMenu}
+                  title={t.actions.layoutMenu}
+                  className="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#374151]/85 dark:text-[#e4e4e7]/85"
+                >
+                  <Layers className="w-4 h-4 stroke-[2]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnalyzerOpen(true)}
+                  aria-label={
+                    language === 'ug'
+                      ? 'مۇسھەپ تەھلىلى'
+                      : language === 'ar'
+                        ? 'تحليل المصحف'
+                        : language === 'en'
+                          ? 'Mushaf Analyzer'
+                          : 'Mushaf Analizi'
+                  }
+                  title={
+                    language === 'ug'
+                      ? 'مۇسھەپ تەھلىلى'
+                      : language === 'ar'
+                        ? 'تحليل المصحف'
+                        : language === 'en'
+                          ? 'Mushaf Analyzer'
+                          : 'Mushaf Analizi'
+                  }
+                  className="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#374151]/85 dark:text-[#e4e4e7]/85"
+                >
+                  <BarChart3 className="w-4 h-4 stroke-[2]" />
+                </button>
+              </div>
+
               {/* Right: Page Mistakes + Tajweed shortcut + Listen + Live Mic icons */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 {(() => {
                   const liveCount = result?.mistakes.length ?? 0;
                   const savedOpenCount = userState.savedMistakes.filter(
@@ -2529,7 +2623,7 @@ export default function App() {
                       onClick={() => setPageMistakesOpen(true)}
                       aria-label={label}
                       title={label}
-                      className={`pointer-events-auto relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border ${
+                      className={`pointer-events-auto relative w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border ${
                         badgeCount > 0
                           ? 'bg-[#ef4444]/18 hover:bg-[#ef4444]/28 dark:bg-[#ef4444]/25 border-[#ef4444]/40 text-[#dc2626] dark:text-[#fca5a5]'
                           : 'bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#374151]/85 dark:text-[#e4e4e7]/85'
@@ -2549,7 +2643,7 @@ export default function App() {
                   onClick={() => handleSelectSection('tajweed')}
                   aria-label={t.nav.tajweed}
                   title={t.nav.tajweed}
-                  className="pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#0b5a8a]/85 dark:text-[#6bc5f8]/90"
+                  className="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 backdrop-blur-md border bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#0b5a8a]/85 dark:text-[#6bc5f8]/90"
                 >
                   <Sparkles className="w-4 h-4 stroke-[2]" />
                 </button>
@@ -2559,7 +2653,7 @@ export default function App() {
                   onClick={handleTogglePageAudio}
                   aria-label={isPlayingPageAudio ? t.actions.stopVoice : listenLabel}
                   title={isPlayingPageAudio ? t.actions.stopVoice : listenLabel}
-                  className={`pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 cursor-pointer shrink-0 backdrop-blur-md border ${
+                  className={`pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 cursor-pointer shrink-0 backdrop-blur-md border ${
                     isPlayingPageAudio
                       ? 'bg-[#0d4e38]/80 dark:bg-[#55e6a5]/80 border-[#26c485]/50 text-white dark:text-[#06291b]'
                       : 'bg-[#ffffff]/40 hover:bg-[#ffffff]/65 dark:bg-[#1a1a1a]/40 dark:hover:bg-[#1a1a1a]/65 border-black/10 dark:border-white/15 text-[#1f2937]/85 dark:text-[#e4e4e7]/85'
@@ -2627,6 +2721,29 @@ export default function App() {
         madinaLayout={settings.madinaLayout || '1405H'}
         onChangeMadinaLayout={handleChangeMadinaLayout}
         onOpenAnalyzer={() => setAnalyzerOpen(true)}
+      />
+
+      <GoToPageModal
+        open={goToPageOpen}
+        onClose={() => setGoToPageOpen(false)}
+        language={language}
+        currentPage={activeDisplayPage}
+        maxPage={activeMaxPage}
+        onGoToPage={(pg) => {
+          if (isIndoPakView) {
+            setIndopakPage(Math.max(1, Math.min(610, pg)));
+          } else {
+            handleGoToPage(pg, practiceMode === 'memorize');
+          }
+        }}
+        isOnline={isOnline}
+        pageAyahCount={pageData?.ayahs.length ?? 0}
+        pageAudioCachedCount={pageAudioCachedCount}
+        downloadProgress={downloadProgress}
+        onDownloadCurrentPage={handleDownloadCurrentPage}
+        onDownloadCurrentJuz={handleDownloadCurrentJuz}
+        onCancelDownload={handleCancelDownload}
+        onOpenOfflineSettings={() => setReciterManagerOpen(true)}
       />
 
       <SettingsModal

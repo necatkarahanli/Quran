@@ -3,7 +3,7 @@
   "appName": "Quranim",
   "webDir": "dist",
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "backgroundColor": "#0f3a43",
     "adjustMarginsForEdgeToEdge": "auto"
   },

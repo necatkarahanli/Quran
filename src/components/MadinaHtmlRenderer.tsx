@@ -170,9 +170,10 @@ export function MadinaHtmlRenderer({
     const host = tagRef.current;
     if (!container || !ready || !host) return;
 
-    // Reset stale centering offset cleanly whenever switching pages
+    // Reset stale centering offset & hide briefly until exact scale for this page/layout is measured
     offsetRef.current = { x: 0, y: 0 };
     setOffset((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
+    setMeasuredPage((prev) => (prev === null ? prev : null));
 
     let rafId = 0;
     const recalc = () => {
@@ -280,16 +281,18 @@ export function MadinaHtmlRenderer({
 
       setNatSize((prev) => (prev && prev.w === natW && prev.h === natH ? prev : { w: natW, h: natH }));
 
-      // Tiny balanced breathing margin (~5px left & 5px right, 4px top & bottom)
-      const safePadX = 10;
-      const safePadY = 8;
-      const scaleX = Math.max(0.25, (availW - safePadX) / natW);
+      // Balanced breathing margin so letters, tashkeel, and rosettes never clip or touch vertical edge labels
+      const safePadX = 14;
+      const safePadY = 12;
+      const maxFitW = Math.max(40, availW - safePadX);
+      const maxFitH = Math.max(40, availH - safePadY);
+      const scaleX = Math.max(0.2, maxFitW / natW);
       const nextScale =
-        fitToContainer && availH > 40
-          ? Math.max(0.25, Math.min(2.1, Math.min(scaleX, (availH - safePadY) / natH)))
-          : Math.max(0.25, Math.min(2.1, scaleX));
+        fitToContainer && availH > 60
+          ? Math.max(0.2, Math.min(2.1, Math.min(scaleX, maxFitH / natH)))
+          : Math.max(0.2, Math.min(2.1, scaleX));
 
-      // Re-center the ACTUAL rendered ink bounding box horizontally (fixes RTL leftward drift!)
+      // Re-center the ACTUAL rendered ink bounding box using uniform scale (zero distortion, zero clipping!)
       let nextOffX = curOff.x;
       let nextOffY = curOff.y;
       if (hasBbox) {
@@ -297,8 +300,8 @@ export function MadinaHtmlRenderer({
         const visCenterY = (minTop + maxBottom) / 2;
         const unscaledDistX = (visCenterX - (conCenterX + curOff.x)) / curScale;
         const unscaledDistY = (visCenterY - (conCenterY + curOff.y)) / curScale;
-        const maxOffX = availW * 0.35;
-        const maxOffY = availH * 0.25;
+        const maxOffX = Math.max(0, (availW - bboxW * nextScale) / 2);
+        const maxOffY = fitToContainer ? Math.max(0, (availH - bboxH * nextScale) / 2) : availH * 0.2;
         nextOffX = Math.max(-maxOffX, Math.min(maxOffX, -unscaledDistX * nextScale));
         nextOffY = Math.max(-maxOffY, Math.min(maxOffY, -unscaledDistY * nextScale));
       }
@@ -360,7 +363,7 @@ export function MadinaHtmlRenderer({
       mo.disconnect();
       document.fonts?.removeEventListener?.('loadingdone', onFontsDone);
     };
-  }, [fitToContainer, onLineMetricsChange, page, ready]);
+  }, [fitToContainer, madinaLayout, onLineMetricsChange, page, ready]);
 
   // Fast lookups for alignment, QuranWord metadata, and historical mistakes
   const alignmentByWordId = useMemo(() => {
@@ -639,11 +642,7 @@ export function MadinaHtmlRenderer({
               '--qmh-highlight-text': 'var(--rt-text)',
               '--qmh-error-text': isDark ? '#fecaca' : '#7f1d1d',
               fontSize: `${BASE_QMH_FONT}px`,
-              transform: `translate(calc(-50% + ${offset.x.toFixed(1)}px), calc(-50% + ${offset.y.toFixed(1)}px)) scale(${pageScale}, ${
-                fitToContainer && natSize && containerRef.current
-                  ? Math.max(pageScale, Math.min(pageScale * 1.12, (containerRef.current.clientHeight - 8) / natSize.h))
-                  : pageScale
-              })`,
+              transform: `translate(calc(-50% + ${offset.x.toFixed(1)}px), calc(-50% + ${offset.y.toFixed(1)}px)) scale(${pageScale})`,
               transformOrigin: 'center center',
             } as React.CSSProperties
           }
@@ -651,7 +650,7 @@ export function MadinaHtmlRenderer({
           {/* @ts-expect-error Custom element registered by bundled quran-madina-html */}
           <quran-madina-html
             ref={tagRef}
-            key={`qmh-p-${page}`}
+            key={`qmh-p-${madinaLayout}-${page}`}
             page={String(page)}
             headless="true"
             actions="none"
@@ -659,6 +658,7 @@ export function MadinaHtmlRenderer({
               display: 'inline-block',
               width: 'max-content',
               maxWidth: 'none',
+              overflow: 'visible',
               fontSize: `${BASE_QMH_FONT}px`,
               backgroundColor: 'transparent',
               color: 'var(--rt-text)',
